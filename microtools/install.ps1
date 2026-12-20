@@ -1,5 +1,6 @@
 [CmdletBinding(DefaultParameterSetName = "Interactive")]
 param(
+    [switch]$Aliases,
     [Parameter(ParameterSetName = "Update")][switch]$Update,
     [Parameter(ParameterSetName = "Dependencies")][switch]$Dependencies,
     [Parameter(ParameterSetName = "Repair")][switch]$Repair,
@@ -24,15 +25,15 @@ function Install-ShellAliasesConfig {
 
     New-Item -ItemType Directory -Path $configDir -Force | Out-Null
 
-    if ((Test-Path $legacyConfigFile -PathType Leaf) -and -not (Test-Path $configFile -PathType Leaf)) {
-        Move-Item -Path $legacyConfigFile -Destination $configFile
+    if ((Test-Path -LiteralPath $legacyConfigFile -PathType Leaf) -and -not (Test-Path -LiteralPath $configFile -PathType Leaf)) {
+        Move-Item -LiteralPath $legacyConfigFile -Destination $configFile
         Write-Host "Migrated legacy alias config to: $configFile"
     }
 
-    if (Test-Path $configFile -PathType Leaf) {
-        $content = Get-Content -Path $configFile -Raw
+    if (Test-Path -LiteralPath $configFile -PathType Leaf) {
+        $content = Get-Content -LiteralPath $configFile -Raw
         if ($content -notmatch '(?m)^(#\s*)?TAGDIR_DEFAULT_DIRECTORY=') {
-            Add-Content -Path $configFile -Value @'
+            Add-Content -LiteralPath $configFile -Value @'
 
 # Optional default directory used by `tagDir`, `tagDirFast`, and `tagDirAll`.
 # Leave commented out to let those helpers default to your current shell directory.
@@ -45,7 +46,7 @@ function Install-ShellAliasesConfig {
         return
     }
 
-    Set-Content -Path $configFile -Value @'
+    Set-Content -LiteralPath $configFile -Value @'
 # Python-YTRipper shell aliases configuration
 # This file is read by both microtools/shell_aliases.sh and microtools/shell_aliases.ps1.
 # Override these values for your environment.
@@ -73,39 +74,27 @@ function Install-PowerShellAliases {
         $profilePath = $PROFILE
     }
 
-    if (-not (Test-Path $aliasesFile -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $aliasesFile -PathType Leaf)) {
         Write-Warning "Alias file not found: $aliasesFile"
         return
     }
 
     $profileDir = Split-Path -Parent $profilePath
-    if (-not (Test-Path $profileDir -PathType Container)) {
+    if (-not (Test-Path -LiteralPath $profileDir -PathType Container)) {
         New-Item -ItemType Directory -Path $profileDir -Force | Out-Null
     }
-    if (-not (Test-Path $profilePath -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
         New-Item -ItemType File -Path $profilePath -Force | Out-Null
     }
 
-    $sourceLine = ". `"$aliasesFile`""
-    $lines = Get-Content -Path $profilePath
-    $filteredLines = foreach ($line in $lines) {
-        if ($line -match 'microtools[\\/]+shell_aliases\.ps1') {
-            continue
-        }
-        $line
-    }
-
-    if ($filteredLines.Count -ne $lines.Count) {
-        Set-Content -Path $profilePath -Value $filteredLines
-    }
-
-    $profileContents = Get-Content -Path $profilePath
-    if ($profileContents -contains $sourceLine) {
+    $sourceLine = ". '" + $aliasesFile.Replace("'", "''") + "'"
+    $profileContents = Get-Content -LiteralPath $profilePath
+    if ($profileContents -contains $sourceLine -or $profileContents -contains ". `"$aliasesFile`"") {
         Write-Host "PowerShell aliases already configured in $profilePath"
         return
     }
 
-    Add-Content -Path $profilePath -Value $sourceLine
+    Add-Content -LiteralPath $profilePath -Value "`n$sourceLine"
     Write-Host "Added PowerShell aliases to $profilePath"
 }
 
@@ -125,7 +114,6 @@ function Print-PostInstallHelp {
     }
     Write-Host "  .\start_w_args.ps1 --loop"
     Write-Host "  .\start_autotagger_w_args.ps1 --loop"
-    Write-Host "  tagDir `"$HOME\Music`""
     Write-Host ""
     Write-Host "README:"
     Write-Host "  $RepoRoot\README.md"
@@ -133,8 +121,6 @@ function Print-PostInstallHelp {
     Write-Host "  $RepoRoot\README_windows.md"
     Write-Host "Please open the README for usage, flags, loop mode, and setup details."
     Write-Host ""
-    Write-Host "Or use the virtual environment Python directly:"
-    Write-Host "  .\.venv\Scripts\python.exe .\source\yt_ripper.py --help"
 }
 
 function Find-RepoRoot {
@@ -179,46 +165,6 @@ function Update-Repository {
     if ($LASTEXITCODE -ne 0) { throw "Cannot fast-forward safely. Check the Git message above." }
 }
 
-function New-YtRipperVenv {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$RepoRoot
-    )
-
-    $venvPath = Join-Path $RepoRoot ".venv"
-    if (Test-Path -LiteralPath $venvPath -PathType Container) {
-        return
-    }
-
-    Write-Host "Creating virtual environment..."
-    if (Get-Command py -ErrorAction SilentlyContinue) {
-        & py -3 -m venv $venvPath
-    } elseif (Get-Command python -ErrorAction SilentlyContinue) {
-        & python -m venv $venvPath
-    } else {
-        throw "Could not find Python. Install Python 3 or make 'py'/'python' available on PATH."
-    }
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Virtual environment creation failed."
-    }
-}
-
-function Install-RepoDependencies {
-    param([string]$RepoRoot, [switch]$Upgrade)
-
-    New-YtRipperVenv -RepoRoot $RepoRoot
-    $venvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
-    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
-        throw "Virtual environment Python not found: $venvPython"
-    }
-
-    $pipArgs = @("install", "--require-virtualenv", "--no-input")
-    if ($Upgrade) { $pipArgs += "--upgrade" }
-    & $venvPython -m pip @pipArgs -r (Join-Path $RepoRoot "requirements.txt")
-    if ($LASTEXITCODE -ne 0) { throw "Failed to install requirements." }
-}
-
 function Install-FreshRepository {
     param([string]$RepoRoot)
 
@@ -249,7 +195,7 @@ if (-not $repoRoot) {
     Write-Host "Existing installation: $repoRoot"
     Write-Host "1) Update in place (Git and Python packages)"
     Write-Host "2) Update Python packages only"
-    Write-Host "3) Repair installation (dependencies and shell aliases)"
+    Write-Host "3) Repair installation (dependencies)"
     Write-Host "4) Fresh install with backup (default branch, new settings)"
     Write-Host "5) Cancel"
     switch (Read-Host "Enter choice [1-5]") {
@@ -269,12 +215,20 @@ if ($mode -in "Update", "RepoOnly") {
     Update-Repository -RepoRoot $repoRoot
     if ($mode -eq "RepoOnly") { return }
 }
-if ($mode -in "Update", "Dependencies") {
-    Install-RepoDependencies -RepoRoot $repoRoot -Upgrade
-    Write-Host "Update complete: $repoRoot"
+. (Join-Path $repoRoot "microtools\windows_bootstrap.ps1")
+$python = Get-YtRipperPython -RepoRoot $repoRoot
+$upgrade = $mode -in "Update", "Dependencies"
+Install-RepoDependencies -RepoRoot $repoRoot -Python $python -Upgrade:$upgrade
+Write-Host "Python packages ready: $python"
+
+if ($Aliases) {
+    try {
+        Install-ShellAliasesConfig -RepoRoot $repoRoot
+        Install-PowerShellAliases -RepoRoot $repoRoot
+    } catch {
+        Write-Warning "Optional PowerShell aliases could not be configured. The app can still run. $_"
+    }
 } else {
-    Install-RepoDependencies -RepoRoot $repoRoot
-    Install-ShellAliasesConfig -RepoRoot $repoRoot
-    Install-PowerShellAliases -RepoRoot $repoRoot
-    Print-PostInstallHelp -RepoRoot $repoRoot
+    Write-Host "Skipped optional PowerShell profile changes. Use -Repair -Aliases to enable aliases."
 }
+if (-not $upgrade) { Print-PostInstallHelp -RepoRoot $repoRoot }

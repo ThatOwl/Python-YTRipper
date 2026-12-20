@@ -8,7 +8,7 @@ function ConvertFrom-YtRipperAliasConfig {
     )
 
     $config = @{}
-    foreach ($rawLine in Get-Content -Path $Path) {
+    foreach ($rawLine in Get-Content -LiteralPath $Path) {
         $line = $rawLine.Trim()
         if (-not $line -or $line.StartsWith("#")) {
             continue
@@ -60,9 +60,9 @@ $aliasConfig = Join-Path $global:YTRIPPER_REPO_ROOT "config\shell_aliases.conf"
 $legacyAliasConfig = Join-Path $global:YTRIPPER_REPO_ROOT "shell_aliases.conf"
 
 $aliasConfigValues = @{}
-if (Test-Path $aliasConfig -PathType Leaf) {
+if (Test-Path -LiteralPath $aliasConfig -PathType Leaf) {
     $aliasConfigValues = ConvertFrom-YtRipperAliasConfig -Path $aliasConfig
-} elseif (Test-Path $legacyAliasConfig -PathType Leaf) {
+} elseif (Test-Path -LiteralPath $legacyAliasConfig -PathType Leaf) {
     $aliasConfigValues = ConvertFrom-YtRipperAliasConfig -Path $legacyAliasConfig
 }
 
@@ -87,7 +87,7 @@ function global:Invoke-YtRipperFromRepoRoot {
         [string[]]$ScriptArguments = @()
     )
 
-    Push-Location $global:YTRIPPER_REPO_ROOT
+    Push-Location -LiteralPath $global:YTRIPPER_REPO_ROOT
     try {
         & $ScriptPath @ScriptArguments
         return $LASTEXITCODE
@@ -236,8 +236,8 @@ function global:slf {
         [string[]]$ExtraArgs
     )
 
-    if (Test-Path $global:SHOW_LARGE_FILES_PS1 -PathType Leaf) {
-        Push-Location $global:YTRIPPER_REPO_ROOT
+    if (Test-Path -LiteralPath $global:SHOW_LARGE_FILES_PS1 -PathType Leaf) {
+        Push-Location -LiteralPath $global:YTRIPPER_REPO_ROOT
         try {
             & $global:SHOW_LARGE_FILES_PS1 @ExtraArgs
         } finally {

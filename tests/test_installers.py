@@ -34,6 +34,9 @@ class InstallerCases:
         self.launcher = f"start_web_ui.{self.ext}"
         for path in (self.installer, self.launcher):
             shutil.copy(ROOT / path, self.remote / path)
+        if self.ext == "ps1":
+            helper = "microtools/windows_bootstrap.ps1"
+            shutil.copy(ROOT / helper, self.remote / helper)
         self.commit(self.remote)
         self.git(base, "clone", "-o", "custom", str(self.remote), str(self.repo))
         self.git(self.repo, "branch", "-m", "local")
@@ -41,7 +44,7 @@ class InstallerCases:
         self.env["CALL_LOG"] = str(self.log)
         python = self.repo / ".venv" / self.interpreter
         python.parent.mkdir(parents=True)
-        python.write_text('#!/bin/sh\necho "$@" >> "$CALL_LOG"\nexit "${STUB_EXIT:-0}"\n')
+        python.write_text('#!/bin/sh\n[ "$1" = "-I" ] && exit 0\necho "$@" >> "$CALL_LOG"\nexit "${STUB_EXIT:-0}"\n')
         python.chmod(0o755)
         self.settings = self.repo / "config/settings.json"
         self.settings.write_text("personal")
@@ -136,7 +139,7 @@ class InstallerCases:
 
     def test_repair_keeps_settings_and_restores_alias_config(self):
         self.advance()
-        self.run_script(stdin="3\n")
+        self.run_script(*(["-Repair", "-Aliases"] if self.ext == "ps1" else []), stdin="3\n")
         self.assertTrue((self.repo / "config/shell_aliases.conf").exists())
         self.assertEqual(self.settings.read_text(), "personal")
         self.assertEqual((self.repo / "requirements.txt").read_text(), "")
@@ -159,7 +162,7 @@ class InstallerCases:
         stub = self.repo.parent / "stub"
         shutil.copy(self.repo / ".venv" / self.interpreter, stub)
         bootstrap.write_text(
-            '#!/bin/sh\nfor target do :; done\n'
+            '#!/bin/sh\n[ "$2" = "-I" ] && exit 0\nfor target do :; done\n'
             f'python="$target/{self.interpreter}"\n'
             'mkdir -p "$(dirname "$python")"\ncp "$HOME/stub" "$python"\n'
         )

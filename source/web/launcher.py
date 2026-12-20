@@ -19,7 +19,7 @@ def enabled(name: str, default: bool) -> bool:
 
 
 def update_dependencies() -> None:
-    print("Checking for Python package updates in .venv...", flush=True)
+    print(f"Checking for Python package updates in {sys.prefix}...", flush=True)
     result = subprocess.run([
         sys.executable, "-m", "pip", "install", "--upgrade", "--require-virtualenv",
         "--quiet", "--disable-pip-version-check", "--no-input", "--retries", "1",
