@@ -70,8 +70,8 @@ It is supposed to consume structured application services and stored job state.
 
 Use this when reviewing the V1 checkpoint locally.
 
-1. Start the UI with `./start_web_ui.sh` or `.\start_web_ui.ps1`.
-2. Open `http://127.0.0.1:8000`.
+1. [Start the Web UI](#launching-the-web-ui).
+2. Confirm the browser opens at `http://127.0.0.1:8000/` with default settings.
 3. Confirm the `Health & Status` panel loads and shows whether the backend is ready.
 4. Confirm session settings load into the form without manual refresh.
 5. Inspect a known single-video URL and verify title/info appears.
@@ -130,36 +130,34 @@ That is enough for a meaningful V1 review, even though it is not yet the final U
 
 ## Launching the Web UI
 
-Linux / WSL:
+Install Python 3 with `venv` and pip. Install FFmpeg on your PATH for media processing.
+The first launch needs an internet connection to install Python packages.
 
-```bash
-./start_web_ui.sh
-```
+- **Windows** — Double-click `start_web_ui.cmd` in the project folder. PowerShell users can also run `.\start_web_ui.ps1`.
+- **Linux / WSL** — Run `./start_web_ui.sh` from the project folder. On desktops that support running executable scripts, choose **Run in Terminal**.
 
-Windows PowerShell:
+The launcher creates `.venv` if needed. On each launch it uses pip to install or upgrade packages from `requirements.txt` in that environment, which the CLI also uses.
+If the update fails, the launcher tries the installed packages. It does not update the repository itself.
 
-```powershell
-.\start_web_ui.ps1
-```
+The default browser opens when the local server responds. If no browser opens (for example, in WSL), visit [http://127.0.0.1:8000/](http://127.0.0.1:8000/) or the address printed in the terminal.
 
-Default address:
-
-- `http://127.0.0.1:8000`
+**Keep the terminal open** while using the app. Press **Ctrl+C** there to stop the server. Closing the browser tab leaves it running.
 
 ### Environment Overrides
 
-The launchers support a few simple overrides.
+Set `YTRIPPER_WEB_UPDATE=0` to skip pip after setup or `YTRIPPER_WEB_OPEN_BROWSER=0` to leave the browser closed.
+The server listens on `127.0.0.1` by default. Keep this setting for local use. Changing `YTRIPPER_WEB_HOST` to `0.0.0.0` can expose the unauthenticated UI to other devices.
 
-Linux / WSL:
+To use another port and skip updates on Linux / WSL, run
 
 ```bash
-YTRIPPER_WEB_HOST=0.0.0.0 YTRIPPER_WEB_PORT=8010 ./start_web_ui.sh
+YTRIPPER_WEB_UPDATE=0 YTRIPPER_WEB_PORT=8010 ./start_web_ui.sh
 ```
 
-PowerShell:
+In PowerShell, run
 
 ```powershell
-$env:YTRIPPER_WEB_HOST = "0.0.0.0"
+$env:YTRIPPER_WEB_UPDATE = "0"
 $env:YTRIPPER_WEB_PORT = "8010"
 .\start_web_ui.ps1
 ```

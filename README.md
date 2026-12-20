@@ -15,7 +15,7 @@ It is intended for private use, experimentation, and gradual extension, with a s
 - Some edge cases and YouTube-side breakage still exist
 - Linux is the primary target right now; WSL can work if paths and tools are set up carefully
 - native Windows PowerShell wrappers exist; see [README_windows.md](README_windows.md)
-- an early web UI/backend now exists; see [README_WebUI.md](README_WebUI.md)
+- To start the [Web UI](README_WebUI.md#launching-the-web-ui), double-click `start_web_ui.cmd` on Windows or run `./start_web_ui.sh` on Linux. The launcher updates Python packages in `.venv` and opens your browser.
 
 ---
 

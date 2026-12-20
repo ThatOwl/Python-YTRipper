@@ -1,5 +1,5 @@
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $scriptDir
+Set-Location -LiteralPath $scriptDir -ErrorAction Stop
 
 Write-Host "Repository root: $scriptDir"
 
@@ -34,24 +34,5 @@ if ([string]::IsNullOrWhiteSpace($env:PYTHONPATH)) {
     $env:PYTHONPATH = "$sourcePath;$($env:PYTHONPATH)"
 }
 
-$hostValue = if ([string]::IsNullOrWhiteSpace($env:YTRIPPER_WEB_HOST)) { "127.0.0.1" } else { $env:YTRIPPER_WEB_HOST }
-$portValue = if ([string]::IsNullOrWhiteSpace($env:YTRIPPER_WEB_PORT)) { "8000" } else { $env:YTRIPPER_WEB_PORT }
-$reloadValue = if ([string]::IsNullOrWhiteSpace($env:YTRIPPER_WEB_RELOAD)) { "false" } else { $env:YTRIPPER_WEB_RELOAD }
-
-Write-Host "Using virtual environment interpreter: $venvPython"
-Write-Host "Starting web UI on http://$hostValue`:$portValue"
-
-$arguments = @(
-    "-m", "uvicorn",
-    "web.main:app",
-    "--app-dir", (Join-Path $scriptDir "source"),
-    "--host", $hostValue,
-    "--port", $portValue
-)
-
-if ($reloadValue -eq "true" -or $reloadValue -eq "1") {
-    $arguments += "--reload"
-}
-
-& $venvPython @arguments
+& $venvPython -m web.launcher
 exit $LASTEXITCODE

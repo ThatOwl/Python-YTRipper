@@ -1,6 +1,5 @@
 pip-tools
 pytube
-argparse 
 pytubefix
 requests 
 ffmpeg-python 
