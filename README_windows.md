@@ -1,165 +1,37 @@
 # Python-YTRipper on Windows
 
-## Read This First
+## Start the Web UI
 
-This project is **Windows-able**, but **not fully Windows-supported**.
+1. Install [Python for Windows](https://www.python.org/downloads/windows/) for your account with pip and the Python launcher or PATH option. Use Python 3.10 or newer. If Python already works, skip this step.
+2. Extract the whole ZIP to a folder you can edit, such as a new folder under your user folder. A Git checkout also works. Avoid Program Files and running inside the ZIP.
+3. Double-click **start_web_ui.cmd**. Leave the console open. The first run downloads packages and can take a few minutes. Your browser should open when the server is ready. If it doesn't, open the address in the console, usually [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
+4. Check **Health & Status** and the download folder before starting a job. For merging or conversion, put the folder containing `ffmpeg.exe` on your **user** PATH and restart the app. The Python package alone cannot provide this command.
 
-That wording is intentional.
+Press **Ctrl+C** in the console to stop the server. Closing the browser tab leaves it running. Use the same batch file next time. See the [Web UI guide](README_WebUI.md) for downloads, settings and updates.
 
-It means:
+No administrator access, shell profile, virtual environment activation or permanent execution policy change is needed. The batch file runs PowerShell with a policy for that process only. Windows can still show warnings for downloaded files. Use a copy you trust. If your organization blocks scripts, contact its support team.
 
-- the core Python application can likely run on native Windows
-- the main downloader can be used from PowerShell
-- much of the CLI behavior is already cross-platform
-- but the project is still designed and documented primarily around a Linux-first workflow
+## If startup fails
 
-It does **not** mean:
+- **Python missing or Microsoft Store opens** — A shortcut can exist without Python installed. Install Python for your account and reopen the batch file. In a new terminal, check `py -3 --version` or `python --version`.
+- **Access denied** — Move the entire extracted project to a folder you can edit. The app writes settings under `config` and job history under `runtime/web-gui`. Check the download destination separately. Back up these folders before replacing a ZIP installation.
+- **Missing packages or Uvicorn** — Check your connection and start again with package updates enabled. Only use `YTRIPPER_WEB_UPDATE=0` after setup. Run the repair command below if needed.
+- **Damaged environment** — With the app stopped, rename `.venv-windows` and launch again. Windows creates this directory for new installs and can reuse a working Windows `.venv`. Leave a Linux or WSL `.venv` in place.
+- **Wrong drive** — The shipped custom preset 0 uses `/mnt/d/Program_Targets/RipperTarget`, which resolves to `D:\Program_Targets\RipperTarget` on Windows. If you have no D: drive, choose a local destination before downloading.
 
-- polished Windows installer
-- official end-to-end Windows support
-- guaranteed parity with Linux behavior
-- extensive Windows testing across all features
+## Optional command line and maintenance
 
-If you want the blunt version:
-
-- this is **not** a click-and-go Windows app
-- this is **not** a finished Windows product
-- this is a Python CLI project that can be made to run on Windows if you set it up carefully
-
-If that sounds acceptable, continue.
-
----
-
-## What Works Best on Windows
-
-Most realistic Windows usage right now:
-
-- run from source
-- use Python in a virtual environment
-- use PowerShell
-- use the native PowerShell wrappers in this repo
-- install `ffmpeg` separately and make sure it is on `PATH`
-
-Recommended expectation level:
-
-- downloader CLI: likely usable
-- interactive loop mode: likely usable
-- batch mode: likely usable
-- ffmpeg conversion/merge: usable if `ffmpeg` is installed correctly
-- autotagging: partly usable, but more experimental
-
----
-
-## Prerequisites
-
-You need:
-
-- Windows
-- Python 3.9+
-- `git`
-- `ffmpeg`
-- optional winget 
-the following is a collection of powershell-commands for winget-installation in case ou do not want to manually download it in ms.store
-
-```popwershell
-$progressPreference = 'silentlyContinue'
-$latestWingetMsixBundleUri = $(Invoke-RestMethod https://api.github.com/repos/microsoft/winget-cli/releases/latest).assets.browser_download_url | Where-Object {$_.EndsWith(".msixbundle")}
-
-$latestWingetMsixBundle = $env:TEMP + "\Microsoft.DesktopAppInstaller.msixbundle"
-Invoke-WebRequest -Uri $latestWingetMsixBundleUri -OutFile $latestWingetMsixBundle
-
-Add-AppxPackage $latestWingetMsixBundle
-```
+Open PowerShell in the extracted folder. Run only the command you need. These examples work with a process-only policy when local policy permits it.
 
 ```powershell
-winget install python3
-winget install git
-winget install ffmpeg
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\microtools\install.ps1 -Repair
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start_w_args.ps1 --help
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start_autotagger_w_args.ps1 --help
 ```
 
-You should also be comfortable with:
+Both CLI wrappers install missing requirements. If your shell already permits scripts, the shorter commands below work directly. Quote paths containing spaces. For example, use `-o "D:\Music Downloads"`.
 
-- opening PowerShell
-- creating a Python virtual environment
-- running Python scripts from the repository root
-
----
-
-## Manual Installation
-
-If you already have the repository, the Windows-native setup helper is:
-
-```powershell
-.\microtools\install.ps1
-```
-
-Choose **Update in place** to update the current branch and Python packages. You can also run `.\microtools\install.ps1 -Update` directly. See [Updating in place](README.md#updating-in-place) for package-only updates, repair and backups.
-
-If PowerShell blocks local scripts, run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\microtools\install.ps1
-```
-
-Or set a user-scoped policy once:
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-```
-
-You can also install manually:
-
-Open PowerShell and run:
-
-```powershell
-git clone https://github.com/ThatOwl/Python-YTRipper.git
-cd Python-YTRipper
-
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-If PowerShell blocks activation, use the virtual environment Python directly instead:
-
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-Confirm that `ffmpeg` is available:
-
-```powershell
-ffmpeg -version
-```
-
-If that command fails, the downloader may still start, but media conversion / merging features will fail later.
-
----
-
-## Important Windows Rules
-
-- Run commands from the repository root.
-- Prefer the PowerShell launchers over the Linux `.sh` wrappers.
-- Use `.\start_w_args.ps1` and `.\start_autotagger_w_args.ps1` on Windows.
-- Use quoted Windows paths when they contain spaces.
-- Keep `ffmpeg` on `PATH`.
-
-Example repository-root usage:
-
-```powershell
-.\start_w_args.ps1 --help
-```
-
-Example quoted Windows path:
-
-```powershell
-.\.venv\Scripts\python.exe .\source\yt_ripper.py "https://www.youtube.com/watch?v=example" -o "C:\Users\YourName\Downloads\RipperDownloads"
-```
-
----
+Repair leaves your PowerShell profile alone. To add helper commands, use `-Repair -Aliases` only if your shell permits profile scripts. A profile warning does not prevent normal startup. Git is only needed for cloning or [updating code in place](README.md#updating-in-place). Keep repository updates disabled for ZIP copies.
 
 ## Usage
 
@@ -242,12 +114,6 @@ The native Windows wrapper is:
 .\start_autotagger_w_args.ps1 --help
 ```
 
-Direct Python entrypoint:
-
-```powershell
-.\.venv\Scripts\python.exe .\source\run_tagging_worker.py --help
-```
-
 Interactive loop:
 
 ```powershell
@@ -291,7 +157,7 @@ Examples translated to Windows paths:
 .\start_autotagger_w_args.ps1 apply-csv --csv "D:\Music\Rammstein\2026-05-19_Rammstein_tag_suggestions.csv"
 ```
 
-If you use `.\microtools\install.ps1`, it also wires PowerShell helper functions into your profile via `microtools/shell_aliases.ps1`, including `ytl`, `ytf`, `ytp`, `tagLoop`, `tagStatus`, `tagDir`, `tagDirFast`, `tagDirAll`, `tagApply`, and `slf`.
+The optional `-Aliases` switch adds PowerShell helper functions via `microtools/shell_aliases.ps1`, including `ytl`, `ytf`, `ytp`, `tagLoop`, `tagStatus`, `tagDir`, `tagDirFast`, `tagDirAll`, `tagApply`, and `slf`.
 
 The `slf` helper now also has a native Windows implementation through `scripts/show_large_files.ps1`.
 
@@ -395,76 +261,3 @@ Other useful config-related flags:
 - Batch result saving is still a young feature and may keep evolving.
 - `autotag` currently does not replace the richer standalone autotagging workflow.
 - `argcomplete` support is optional and not a primary workflow.
-
-Windows interpretation of the above:
-
-- the simpler the workflow, the safer the bet
-- plain one-shot downloads are lower risk than autotagging
-- Linux documentation and examples still represent the most battle-tested path
-
----
-
-## Troubleshooting
-
-**Issue: `ModuleNotFoundError`**
-
-- Make sure you are running from the repository root.
-- Make sure dependencies were installed into the same virtual environment you are using.
-- Prefer calling `.\.venv\Scripts\python.exe` explicitly if you are unsure.
-
-**Issue: `ffmpeg` not found**
-
-- Install `ffmpeg`.
-- Make sure `ffmpeg.exe` is on `PATH`.
-- Open a new PowerShell window after changing `PATH`.
-- Re-test with:
-
-```powershell
-ffmpeg -version
-```
-
-**Issue: PowerShell blocks `Activate.ps1`**
-
-- Use the venv Python directly instead of activating:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe .\source\yt_ripper.py --help
-```
-
-**Issue: Paths with spaces fail**
-
-- Quote them:
-
-```powershell
--o "C:\Users\YourName\Music Downloads"
-```
-
-**Issue: A preset or config points to `/mnt/...` or `~/...`**
-
-- That is a Linux/WSL-flavored path.
-- Replace it with a real Windows path in quotes.
-
-**Issue: Autotagging behaves strangely on Windows**
-
-- Test the plain downloader first.
-- Then test `--prepare-tagging true`.
-- Only then test full `--autotag true`.
-
-That order is not paranoia.
-That is defensive driving.
-
----
-
-## Final Warning, Repeated On Purpose
-
-This repository is currently best understood as:
-
-- Linux-first
-- Windows-runnable
-- Windows-documentable
-- not yet confidently Windows-supported
-
-So yes, it may work.
-
-No, that is not the same thing as a promise.

@@ -4,13 +4,13 @@ Use the Web UI to download a YouTube video or playlist from your browser. The se
 
 ## Launching the Web UI
 
-Install Python 3 with `venv` and pip. Install FFmpeg on your PATH for media processing.
+Install Python 3.10 or newer with `venv` and pip. Install FFmpeg on your PATH for media processing.
 The first launch needs an internet connection to install Python packages.
 
-- **Windows** — Double-click `start_web_ui.cmd` in the project folder. PowerShell users can also run `.\start_web_ui.ps1`.
+- **Windows** — Double-click `start_web_ui.cmd` in the extracted project folder. See the [Windows setup guide](README_windows.md).
 - **Linux / WSL** — Run `./start_web_ui.sh` from the project folder. On desktops that support running executable scripts, choose **Run in Terminal**.
 
-The launcher creates `.venv` if needed. On each launch it uses pip to install or upgrade packages from `requirements.txt` in that environment, which the CLI also uses.
+The launcher creates `.venv` on Linux/WSL and `.venv-windows` on Windows if needed. A working legacy Windows `.venv` is reused. On each launch it uses pip to install or upgrade packages from `requirements.txt` in that environment, which the CLI also uses.
 If pip fails, the launcher tries the installed packages.
 
 The launcher leaves the repository unchanged by default. To [update the current Git branch](README.md#updating-in-place) before starting, set `YTRIPPER_WEB_UPDATE_REPO=1`. If Git cannot update safely, startup stops before pip or the server runs. Leave this option off for offline use or ZIP installations.
@@ -68,7 +68,7 @@ $env:YTRIPPER_WEB_PORT = "8010"
 
 ## Troubleshooting startup
 
-- **The terminal reports missing packages.** Check your internet connection and restart with updates enabled. The launcher installs FastAPI, Uvicorn and the other Python requirements in `.venv`.
+- **The terminal reports missing packages.** Check your internet connection and restart with updates enabled. The launcher installs FastAPI, Uvicorn and the other Python requirements in the project environment.
 - **The server reports that the address is in use.** Check whether the app is already running. If another program uses that port, follow the [port examples](#environment-overrides).
 - **The browser stays closed.** The launcher waits up to 30 seconds for the Web UI to respond. Once the server is ready, open the address printed in the terminal.
 

@@ -27,3 +27,17 @@ A failed initial job save already prevents worker creation. The API now returns 
 * From the repository root with requirements and PowerShell Core available, run `.venv/bin/python -m unittest discover -s tests -t . -p 'test*.py'` in Linux or WSL. The installer tests use local Git remotes and POSIX stubs. Without pwsh, the PowerShell cases skip.
 * In Windows with pip network access and an NTFS temp folder, run `python tests\windows_smoke.py`. This opt-in suite uses real Windows PowerShell, cmd, pip and a local HTTP server. It copies app files into disposable directories with spaces and brackets, redirects HOME and USERPROFILE, uses a dummy profile and changes ACLs only on temporary directories. The test stops its own server process tree. It disables browser launch and does no media downloads.
 * The Web UI test exercises an Internet-zone script with an inherited Restricted process preference, a simulated WSL venv, disabled updates on a fresh and prepared environment, default setup, preset 0, persisted settings and a seeded JobStore record. It verifies denied file creation with an independent probe before asserting health and HTTP errors. CLI and repair tests start with empty or unpopulated environments. Setup errors cover a blocked project root, missing interpreter and Git updates outside a checkout.
+
+## Verification on 2026-12-20
+
+| Environment | Result |
+| --- | --- |
+| Debian under WSL, Python 3.13.5, Bash and pwsh | 151 tests passed, including both installer suites. The local venv lacked FastAPI, so the run used the existing test packages in /tmp/ytrip-web-test-packages via PYTHONPATH. The temporary PowerShell Core install required DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 because ICU was unavailable. |
+| Windows PowerShell 5.1, cmd.exe, Python 3.14.11 | All four native smoke tests passed. No system policy or real PowerShell profile edits. |
+| Windows Python 3.10.11 from a temporary NuGet extraction | Both CLI help commands passed with empty environments. Web startup, restart, preset drive and denied writes passed after the single-attempt probe fix. The restricted PATH used the python fallback without Git, py or FFmpeg. This verifies 3.10.11 in isolation on the same host. The unpinned requirements may change over time. |
+
+The Web UI smoke test also passed under `runas /trustlevel:0x20000` on 3.14.11 with `IsUserAnAdmin() == 0`. The outer temporary harness folder initially depended on administrator or owner access. Giving the same user explicit rights to that disposable folder allowed the restricted process to start. This approximates running without administrator rights and retains the original identity. No permanent permissions were changed.
+
+## Remaining manual acceptance
+
+Use a fresh standard account under default policies on a clean Windows machine. Compare a Git clone and a browser ZIP extracted by Explorer. Double-click twice, then repeat after updating. Record warning type, publisher, filename and recurrence, browser opening, saved settings and history. Repeat with a Store alias but no Python, redirected Documents and an organization-managed machine when available. SmartScreen and managed script policy can still intervene. No guarantee of a single approval. Native tests used a simulated Internet mark and HTTP checks with browser opening disabled. Live downloads and media conversion were outside this startup pass.

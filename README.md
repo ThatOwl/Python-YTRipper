@@ -15,7 +15,7 @@ It is intended for private use, experimentation, and gradual extension, with a s
 - Some edge cases and YouTube-side breakage still exist
 - Linux is the primary target right now; WSL can work if paths and tools are set up carefully
 - native Windows PowerShell wrappers exist; see [README_windows.md](README_windows.md)
-- To start the [Web UI](README_WebUI.md#launching-the-web-ui), double-click `start_web_ui.cmd` on Windows or run `./start_web_ui.sh` on Linux. The launcher updates Python packages in `.venv` and opens your browser.
+- To start the [Web UI](README_WebUI.md#launching-the-web-ui), double-click `start_web_ui.cmd` on Windows or run `./start_web_ui.sh` on Linux. The launcher updates Python packages in the project environment and opens your browser.
 
 ---
 
@@ -33,9 +33,11 @@ It is intended for private use, experimentation, and gradual extension, with a s
 
 ## Installation
 
+On Windows, follow the [double-click setup guide](README_windows.md) to start without Git or a PowerShell profile.
+
 Prerequisites:
 
-- Python 3.9+
+- Python 3.10+
 - `ffmpeg` installed and available on `PATH`
 - usage of `venv`
 
@@ -47,7 +49,7 @@ sudo apt install python3-full python3-venv ffmpeg
 
 ### Installer
 
-For a new installation, download [install.sh](microtools/install.sh) or [install.ps1](microtools/install.ps1) into an empty folder. Run `bash install.sh` or `.\install.ps1`. The installer uses Git to clone the default branch, sets up `.venv`, installs the requirements and configures shell aliases.
+For a new installation, download [install.sh](microtools/install.sh) or [install.ps1](microtools/install.ps1) into an empty folder. Run `bash install.sh` or `.\install.ps1`. The installer uses Git to clone the default branch, sets up the project environment and installs requirements. Bash configures aliases automatically. On Windows, add `-Aliases` to opt in to profile integration.
 
 ### Updating in place
 
@@ -58,11 +60,11 @@ Stop running jobs and the Web UI first. From the project folder, run `./microtoo
 | Update code and Python packages | `./microtools/install.sh --update` | `.\microtools\install.ps1 -Update` |
 | Upgrade packages only | `./microtools/install.sh --dependencies` | `.\microtools\install.ps1 -Dependencies` |
 | Update code only | `./microtools/install.sh --repo-only` | `.\microtools\install.ps1 -RepoOnly` |
-| Install missing dependencies and restore shell aliases | `./microtools/install.sh --repair` | `.\microtools\install.ps1 -Repair` |
+| Install missing dependencies (Bash also restores aliases) | `./microtools/install.sh --repair` | `.\microtools\install.ps1 -Repair` |
 
 Code updates follow the current branch's configured upstream and require a Git checkout. Git keeps unrelated local edits and stops if the branches diverge or incoming files would overwrite local changes. If that happens, review `git status` and back up your edits before resolving the conflict. Some settings and presets under `config/` are tracked files.
 
-Package updates use the project's `.venv`. If pip fails after Git succeeds, the code stays updated. Retry the packages-only command once the problem is fixed.
+Package updates use the project's virtual environment (`.venv-windows` for new Windows installs, `.venv` for Linux and WSL). If pip fails after Git succeeds, the code stays updated. Retry the packages-only command once the problem is fixed.
 
 **Fresh install with backup** is available only in the menu. It clones the default branch first, moves the existing installation to a timestamped sibling folder and starts with fresh settings. Earlier backups are kept.
 
@@ -309,7 +311,7 @@ See `.vscode/launch.json` for local debug configurations.
 
 **Issue: Installation fails**
 
-- Check Python version: `python3 --version` (requires 3.9+)
+- Check Python version: `python3 --version` (requires 3.10+)
 - Ensure `pip` is installed: `python3 -m pip --version`
 
 ---
