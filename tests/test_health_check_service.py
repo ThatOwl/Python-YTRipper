@@ -63,12 +63,13 @@ class TestHealthCheckService(unittest.TestCase):
             service = HealthCheckService(os_handler=FakeOSInteractions(tmpdir))
             with patch.object(preferences, "CONFIG_DIR", root), \
                  patch.object(preferences, "WEB_GUI_RUNTIME_DIR", root), \
-                 patch("tempfile.NamedTemporaryFile", side_effect=PermissionError("denied")):
+                 patch.object(Path, "open", side_effect=PermissionError("denied")) as create:
                 for check in (service.check_config_directory, service.check_web_runtime_directory,
                               service.check_default_download_directory):
                     item = check()
                     self.assertFalse(item.ok)
                     self.assertEqual(item.details, {"path": str(root), "error": "denied"})
+                self.assertEqual(create.call_count, 3)
 
     def test_jobs_folder_failure_and_probe_cleanup(self):
         with tempfile.TemporaryDirectory() as tmpdir:

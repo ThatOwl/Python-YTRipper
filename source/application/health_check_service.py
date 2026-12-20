@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
-import tempfile
 from pathlib import Path
 from typing import Callable
+from uuid import uuid4
 
 import utility.preferences as preferences
 from application.state_models import HealthCheckItem, HealthCheckReport
@@ -124,8 +124,15 @@ class HealthCheckService:
         for directory in (target_path, *(target_path / sub for sub in subdirectories)):
             try:
                 directory.mkdir(parents=True, exist_ok=True)
-                with tempfile.NamedTemporaryFile(dir=directory, prefix=".ytripper-") as probe:
-                    probe.write(b"ok")
+                # Older Windows tempfile implementations can retry denied creates
+                # as name collisions. Try once and only remove a file we created.
+                probe = directory / f".ytripper-{uuid4().hex}.tmp"
+                handle = probe.open("xb")
+                try:
+                    with handle:
+                        handle.write(b"ok")
+                finally:
+                    probe.unlink()
             except (OSError, ValueError) as exc:
                 return HealthCheckItem(
                     name=name,
