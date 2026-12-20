@@ -32,6 +32,10 @@ class OSInteractions:
 
         raw_path = os.path.expandvars(os.path.expanduser(raw_path))
 
+        if os.name == "nt":
+            # A rooted /mnt/d path would otherwise silently inherit the current drive.
+            raw_path = re.sub(r"^/mnt/([A-Za-z])(?:/|$)", r"\1:/", raw_path)
+
         windows_drive_match = re.match(r"^([A-Za-z]):[\\/](.*)$", raw_path)
 
         # Only convert D:\... to /mnt/d/... when running in a Unix/WSL-like environment.

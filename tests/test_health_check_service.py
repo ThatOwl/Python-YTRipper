@@ -2,6 +2,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = PROJECT_ROOT / "source"
@@ -55,6 +56,29 @@ class TestHealthCheckService(unittest.TestCase):
         self.assertFalse(items_by_name["ffmpeg_binary"].ok)
         self.assertFalse(items_by_name["python_dependencies"].ok)
         self.assertFalse(items_by_name["default_download_directory"].ok)
+
+    def test_existing_directories_rejecting_files_fail_all_write_checks(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            service = HealthCheckService(os_handler=FakeOSInteractions(tmpdir))
+            with patch.object(preferences, "CONFIG_DIR", root), \
+                 patch.object(preferences, "WEB_GUI_RUNTIME_DIR", root), \
+                 patch("tempfile.NamedTemporaryFile", side_effect=PermissionError("denied")):
+                for check in (service.check_config_directory, service.check_web_runtime_directory,
+                              service.check_default_download_directory):
+                    item = check()
+                    self.assertFalse(item.ok)
+                    self.assertEqual(item.details, {"path": str(root), "error": "denied"})
+
+    def test_jobs_folder_failure_and_probe_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "jobs").touch()
+            with patch.object(preferences, "WEB_GUI_RUNTIME_DIR", root):
+                item = HealthCheckService().check_web_runtime_directory()
+            self.assertFalse(item.ok)
+            self.assertEqual(item.details["path"], str(root / "jobs"))
+            self.assertEqual(list(root.iterdir()), [root / "jobs"])
 
     def test_directory_checks_create_missing_directories(self):
         with tempfile.TemporaryDirectory() as tmpdir:

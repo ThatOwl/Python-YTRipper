@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Callable
 
@@ -63,14 +64,13 @@ class HealthCheckService:
         return self._check_directory(
             name="config_directory",
             target_path=preferences.CONFIG_DIR,
-            create_if_missing=True,
         )
 
     def check_web_runtime_directory(self) -> HealthCheckItem:
         return self._check_directory(
             name="web_runtime_directory",
             target_path=preferences.WEB_GUI_RUNTIME_DIR,
-            create_if_missing=True,
+            subdirectories=("jobs",),
         )
 
     def check_default_download_directory(self) -> HealthCheckItem:
@@ -81,13 +81,7 @@ class HealthCheckService:
         )
         try:
             expanded = self.os.expand_path(raw_dir)
-            expanded.mkdir(parents=True, exist_ok=True)
-            return HealthCheckItem(
-                name="default_download_directory",
-                ok=True,
-                message="Default download directory is writable",
-                details={"path": str(expanded)},
-            )
+            return self._check_directory(name="default_download_directory", target_path=expanded)
         except Exception as exc:
             logger.warning("Default download directory check failed for %s: %s", raw_dir, exc)
             return HealthCheckItem(
@@ -125,23 +119,23 @@ class HealthCheckService:
         *,
         name: str,
         target_path: Path,
-        create_if_missing: bool,
+        subdirectories: tuple[str, ...] = (),
     ) -> HealthCheckItem:
-        try:
-            if create_if_missing:
-                target_path.mkdir(parents=True, exist_ok=True)
-            exists = target_path.exists()
-            writable = exists and target_path.is_dir()
-            return HealthCheckItem(
-                name=name,
-                ok=writable,
-                message="Directory is available" if writable else "Directory is unavailable",
-                details={"path": str(target_path)},
-            )
-        except Exception as exc:
-            return HealthCheckItem(
-                name=name,
-                ok=False,
-                message="Directory check failed",
-                details={"path": str(target_path), "error": str(exc)},
-            )
+        for directory in (target_path, *(target_path / sub for sub in subdirectories)):
+            try:
+                directory.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(dir=directory, prefix=".ytripper-") as probe:
+                    probe.write(b"ok")
+            except (OSError, ValueError) as exc:
+                return HealthCheckItem(
+                    name=name,
+                    ok=False,
+                    message="Cannot write here. Choose a writable folder or move the project to your user folder.",
+                    details={"path": str(directory), "error": str(exc)},
+                )
+        return HealthCheckItem(
+            name=name,
+            ok=True,
+            message="Directory is writable",
+            details={"path": str(target_path)},
+        )

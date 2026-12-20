@@ -97,7 +97,14 @@ def create_app(
             raise HTTPException(status_code=400, detail="url is required")
 
         state = runtime_service.get_state()
-        summary = job_service.start_url_job(url=url, options=state.options)
+        try:
+            summary = job_service.start_url_job(url=url, options=state.options)
+        except OSError as exc:
+            logger.warning("Cannot start download job: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Could not save the job. Check write access and free space in runtime/web-gui/jobs.",
+            ) from exc
         return summary.to_dict()
 
     @app.get("/api/jobs")

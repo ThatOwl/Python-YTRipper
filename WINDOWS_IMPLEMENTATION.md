@@ -15,3 +15,9 @@ Branch `task/windows-one-click` starts at `d38fe7c`. Use `git log --reverse d38f
 * Prefer a working `.venv-windows`, then a working legacy Windows `.venv`. Probe Python in isolated mode for 3.10+, virtual environment identity and pip. Use `py -3` or `python` to build or repair only `.venv-windows`. No activation, deletion or overwriting of WSL's `.venv`. Bash launchers are unchanged.
 * The CLI checks requirements with non-upgrading pip on each invocation. The Web UI delegates to its existing updater, so disabling updates still requires a prepared environment. The installer upgrades packages for Update and Dependencies only.
 * Installation failures point to a writable user folder. Profile changes require `-Aliases`, warn on failure and leave the core install usable. Existing profile lines are retained. The installer and aliases use literal paths for bracketed directories.
+
+## Data access and drive resolution
+
+`HealthCheckService` retains five items. It creates missing directories and writes a uniquely named temporary file in config, runtime/web-gui, runtime/web-gui/jobs and the expanded default download directory. The runtime result includes the jobs subfolder. Closing the probe flushes and removes it. A failure includes its location and OS error. Directory probes cannot guarantee later access to individual files or detect every permission change.
+
+A failed initial job save already prevents worker creation. The API now returns HTTP 503 with storage guidance. The existing settings error remains HTTP 400. Event logging remains best effort. Windows maps a leading `/mnt/<letter>/` to an absolute drive path during expansion. It leaves preset JSON, native paths and POSIX behavior intact.

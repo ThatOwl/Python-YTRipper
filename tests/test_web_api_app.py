@@ -158,6 +158,15 @@ class TestWebApiApp(unittest.TestCase):
             raise AssertionError("Unexpected async endpoint in current tests")
         return endpoint(*args, **kwargs)
 
+    def test_job_storage_failure_returns_actionable_error_without_starting_worker(self):
+        app, service, _, _ = self._build_app()
+        service.job_store.base_dir.touch()  # A file prevents creating the jobs directory.
+        with self.assertRaises(HTTPException) as error:
+            self._call(app, "/api/jobs/download", "POST", {"url": "https://youtu.be/example"})
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertIn("runtime/web-gui/jobs", error.exception.detail)
+        self.assertFalse(service._threads)
+
     def test_health_and_session_config_endpoints(self):
         app, _, _, _ = self._build_app()
 
