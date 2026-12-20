@@ -3,6 +3,11 @@ Set-Location -LiteralPath $scriptDir -ErrorAction Stop
 
 Write-Host "Repository root: $scriptDir"
 
+if ($env:YTRIPPER_WEB_UPDATE_REPO -eq "1") {
+    & (Join-Path $scriptDir "microtools\install.ps1") -RepoOnly
+    if (-not $?) { exit 1 }
+}
+
 $venvDir = Join-Path $scriptDir ".venv"
 if (-not (Test-Path $venvDir -PathType Container)) {
     Write-Host "Creating virtual environment..."

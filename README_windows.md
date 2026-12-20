@@ -93,6 +93,8 @@ If you already have the repository, the Windows-native setup helper is:
 .\microtools\install.ps1
 ```
 
+Choose **Update in place** to update the current branch and Python packages. You can also run `.\microtools\install.ps1 -Update` directly. See [Updating in place](README.md#updating-in-place) for package-only updates, repair and backups.
+
 If PowerShell blocks local scripts, run:
 
 ```powershell
@@ -110,7 +112,7 @@ You can also install manually:
 Open PowerShell and run:
 
 ```powershell
-git clone https://github.com/RF-at-FH-Joanneum/Python-YTRipper.git
+git clone https://github.com/ThatOwl/Python-YTRipper.git
 cd Python-YTRipper
 
 py -3 -m venv .venv

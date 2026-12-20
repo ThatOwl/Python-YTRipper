@@ -1,11 +1,16 @@
-[CmdletBinding()]
-param()
+[CmdletBinding(DefaultParameterSetName = "Interactive")]
+param(
+    [Parameter(ParameterSetName = "Update")][switch]$Update,
+    [Parameter(ParameterSetName = "Dependencies")][switch]$Dependencies,
+    [Parameter(ParameterSetName = "Repair")][switch]$Repair,
+    [Parameter(ParameterSetName = "RepoOnly")][switch]$RepoOnly
+)
 
 $ErrorActionPreference = "Stop"
 
 $repoName = "Python-YTRipper"
 $repoMarker = "source\yt_ripper.py"
-$repoCloneUrl = "https://github.com/RF-at-FH-Joanneum/Python-YTRipper.git"
+$repoCloneUrl = "https://github.com/ThatOwl/Python-YTRipper.git"
 
 function Install-ShellAliasesConfig {
     param(
@@ -115,6 +120,9 @@ function Print-PostInstallHelp {
     Write-Host "Repository: $RepoRoot"
     Write-Host "Start the app with:"
     Write-Host "  Set-Location `"$RepoRoot`""
+    if (Test-Path -LiteralPath (Join-Path $RepoRoot "start_web_ui.cmd")) {
+        Write-Host "  .\start_web_ui.cmd"
+    }
     Write-Host "  .\start_w_args.ps1 --loop"
     Write-Host "  .\start_autotagger_w_args.ps1 --loop"
     Write-Host "  tagDir `"$HOME\Music`""
@@ -130,19 +138,45 @@ function Print-PostInstallHelp {
 }
 
 function Find-RepoRoot {
-    $currentDir = (Get-Location).Path
-    if (Test-Path (Join-Path $currentDir $repoMarker) -PathType Leaf) {
-        return $currentDir
-    }
-
-    foreach ($child in Get-ChildItem -Directory) {
-        $candidate = Join-Path $child.FullName $repoMarker
-        if (Test-Path $candidate -PathType Leaf) {
-            return $child.FullName
+    $bundled = Split-Path -Parent $PSScriptRoot
+    foreach ($dir in @($bundled, (Get-Location).Path)) {
+        if (Test-Path -LiteralPath (Join-Path $dir $repoMarker) -PathType Leaf) {
+            return $dir
         }
     }
 
-    return $null
+    $found = $null
+    foreach ($child in Get-ChildItem -Directory) {
+        if (Test-Path -LiteralPath (Join-Path $child.FullName $repoMarker) -PathType Leaf) {
+            if ($found) {
+                throw "Multiple installations found. Run from the intended repository."
+            }
+            $found = $child.FullName
+        }
+    }
+    return $found
+}
+
+function Update-Repository {
+    param([string]$RepoRoot)
+
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot ".git"))) {
+        throw "Update requires a Git checkout."
+    }
+    $branch = git -C $RepoRoot symbolic-ref --quiet --short HEAD
+    if ($LASTEXITCODE -ne 0) { throw "Update requires a checked-out branch." }
+    $remote = git -C $RepoRoot config --get "branch.$branch.remote"
+    $ref = git -C $RepoRoot config --get "branch.$branch.merge"
+    if (-not $remote -or -not $ref) { throw "Branch $branch has no configured upstream." }
+
+    Write-Host "Updating $branch from $remote ($ref). Local changes:"
+    git -C $RepoRoot status --short --untracked-files=no
+    if ($LASTEXITCODE -ne 0) { throw "Could not check the working tree." }
+
+    git -C $RepoRoot fetch --no-tags -- $remote $ref
+    if ($LASTEXITCODE -ne 0) { throw "Could not fetch the configured upstream." }
+    git -C $RepoRoot merge --ff-only --no-autostash --no-overwrite-ignore FETCH_HEAD
+    if ($LASTEXITCODE -ne 0) { throw "Cannot fast-forward safely. Check the Git message above." }
 }
 
 function New-YtRipperVenv {
@@ -152,7 +186,7 @@ function New-YtRipperVenv {
     )
 
     $venvPath = Join-Path $RepoRoot ".venv"
-    if (Test-Path $venvPath -PathType Container) {
+    if (Test-Path -LiteralPath $venvPath -PathType Container) {
         return
     }
 
@@ -171,90 +205,76 @@ function New-YtRipperVenv {
 }
 
 function Install-RepoDependencies {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$RepoRoot
-    )
+    param([string]$RepoRoot, [switch]$Upgrade)
 
+    New-YtRipperVenv -RepoRoot $RepoRoot
     $venvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
-    if (-not (Test-Path $venvPython -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
         throw "Virtual environment Python not found: $venvPython"
     }
 
-    Write-Host "Installing dependencies..."
-    & $venvPython -m pip install --upgrade pip
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to upgrade pip."
+    $pipArgs = @("install", "--require-virtualenv", "--no-input")
+    if ($Upgrade) { $pipArgs += "--upgrade" }
+    & $venvPython -m pip @pipArgs -r (Join-Path $RepoRoot "requirements.txt")
+    if ($LASTEXITCODE -ne 0) { throw "Failed to install requirements." }
+}
+
+function Install-FreshRepository {
+    param([string]$RepoRoot)
+
+    if (-not $RepoRoot) {
+        $RepoRoot = Join-Path (Get-Location).Path $repoName
+        git clone $repoCloneUrl $RepoRoot | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "git clone failed." }
+        return $RepoRoot
     }
 
-    & $venvPython -m pip install -r (Join-Path $RepoRoot "requirements.txt")
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to install requirements."
-    }
+    Set-Location -LiteralPath (Split-Path -Parent $RepoRoot)
+    $backup = "${RepoRoot}_backup_$(Get-Date -Format yyyyMMdd_HHmmss)"
+    if (Test-Path -LiteralPath $backup) { throw "Backup path already exists: $backup" }
+    git clone $repoCloneUrl "$backup.new" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "git clone failed." }
+    Move-Item -LiteralPath $RepoRoot -Destination $backup
+    Write-Host "Previous installation saved at $backup"
+    Move-Item -LiteralPath "$backup.new" -Destination $RepoRoot
+    return $RepoRoot
 }
 
 $repoRoot = Find-RepoRoot
-
-if ($repoRoot) {
-    Write-Host "Detected existing repository at: $repoRoot"
-    Write-Host ""
-    Write-Host "Options:"
-    Write-Host "1) Update (clone fresh, may overwrite settings)"
-    Write-Host "2) Use existing installation"
-    Write-Host "3) Cancel"
-    $choice = Read-Host "Enter choice [1-3]"
-
-    switch ($choice) {
-        "1" {
-            Write-Host "Updating repository..."
-            $parentDir = Split-Path -Parent $repoRoot
-            Set-Location $parentDir
-            $currentName = Split-Path -Leaf $repoRoot
-            $backupPath = Join-Path $parentDir "${currentName}_backup"
-
-            if (Test-Path $backupPath) {
-                Remove-Item -Path $backupPath -Recurse -Force
-            }
-
-            Move-Item -Path $repoRoot -Destination $backupPath
-            Write-Host "Backed up existing repo to: $backupPath"
-        }
-        "2" {
-            Write-Host "Using existing installation at: $repoRoot"
-            New-YtRipperVenv -RepoRoot $repoRoot
-            Install-RepoDependencies -RepoRoot $repoRoot
-            Install-ShellAliasesConfig -RepoRoot $repoRoot
-            Install-PowerShellAliases -RepoRoot $repoRoot
-            Print-PostInstallHelp -RepoRoot $repoRoot
-            exit 0
-        }
-        "3" {
-            Write-Host "Cancelled."
-            exit 0
-        }
-        default {
-            Write-Error "Invalid choice. Cancelled."
-            exit 1
-        }
+$mode = $PSCmdlet.ParameterSetName
+if (-not $repoRoot) {
+    if ($mode -ne "Interactive") { throw "No existing Python-YTRipper installation found." }
+    $mode = "Fresh"
+} elseif ($mode -eq "Interactive") {
+    Write-Host "Existing installation: $repoRoot"
+    Write-Host "1) Update in place (Git and Python packages)"
+    Write-Host "2) Update Python packages only"
+    Write-Host "3) Repair installation (dependencies and shell aliases)"
+    Write-Host "4) Fresh install with backup (default branch, new settings)"
+    Write-Host "5) Cancel"
+    switch (Read-Host "Enter choice [1-5]") {
+        "1" { $mode = "Update" }
+        "2" { $mode = "Dependencies" }
+        "3" { $mode = "Repair" }
+        "4" { $mode = "Fresh" }
+        "5" { return }
+        default { throw "Invalid choice." }
     }
 }
 
-Write-Host "Cloning repository..."
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    throw "Could not find 'git' on PATH."
+if ($mode -eq "Fresh") {
+    $repoRoot = Install-FreshRepository -RepoRoot $repoRoot
 }
-
-& git clone $repoCloneUrl
-if ($LASTEXITCODE -ne 0) {
-    throw "git clone failed."
+if ($mode -in "Update", "RepoOnly") {
+    Update-Repository -RepoRoot $repoRoot
+    if ($mode -eq "RepoOnly") { return }
 }
-
-$clonedRepoRoot = Join-Path (Get-Location).Path $repoName
-Set-Location $clonedRepoRoot
-
-Write-Host "Setting up virtual environment..."
-New-YtRipperVenv -RepoRoot $clonedRepoRoot
-Install-RepoDependencies -RepoRoot $clonedRepoRoot
-Install-ShellAliasesConfig -RepoRoot $clonedRepoRoot
-Install-PowerShellAliases -RepoRoot $clonedRepoRoot
-Print-PostInstallHelp -RepoRoot $clonedRepoRoot
+if ($mode -in "Update", "Dependencies") {
+    Install-RepoDependencies -RepoRoot $repoRoot -Upgrade
+    Write-Host "Update complete: $repoRoot"
+} else {
+    Install-RepoDependencies -RepoRoot $repoRoot
+    Install-ShellAliasesConfig -RepoRoot $repoRoot
+    Install-PowerShellAliases -RepoRoot $repoRoot
+    Print-PostInstallHelp -RepoRoot $repoRoot
+}

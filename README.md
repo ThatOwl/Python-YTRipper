@@ -45,21 +45,31 @@ Install system packages:
 sudo apt install python3-full python3-venv ffmpeg
 ```
 
-### "Installer"
+### Installer
 
-- Fownload only [install.sh](./microtools/install.sh) and make it executable
-- Put it into a directory of your choosing for the application files to reside in
-  * e.g. ~/RipperApplication
-- run the script and it will:
-  *  pull the repo
-  * setup shell aliases
-  * install requirements
-  * setup virtual environment
+For a new installation, download [install.sh](microtools/install.sh) or [install.ps1](microtools/install.ps1) into an empty folder. Run `bash install.sh` or `.\install.ps1`. The installer uses Git to clone the default branch, sets up `.venv`, installs the requirements and configures shell aliases.
+
+### Updating in place
+
+Stop running jobs and the Web UI first. From the project folder, run `./microtools/install.sh` or `.\microtools\install.ps1` for the menu, or use one of these commands directly.
+
+| Action | Bash | PowerShell |
+| --- | --- | --- |
+| Update code and Python packages | `./microtools/install.sh --update` | `.\microtools\install.ps1 -Update` |
+| Upgrade packages only | `./microtools/install.sh --dependencies` | `.\microtools\install.ps1 -Dependencies` |
+| Update code only | `./microtools/install.sh --repo-only` | `.\microtools\install.ps1 -RepoOnly` |
+| Install missing dependencies and restore shell aliases | `./microtools/install.sh --repair` | `.\microtools\install.ps1 -Repair` |
+
+Code updates follow the current branch's configured upstream and require a Git checkout. Git keeps unrelated local edits and stops if the branches diverge or incoming files would overwrite local changes. If that happens, review `git status` and back up your edits before resolving the conflict. Some settings and presets under `config/` are tracked files.
+
+Package updates use the project's `.venv`. If pip fails after Git succeeds, the code stays updated. Retry the packages-only command once the problem is fixed.
+
+**Fresh install with backup** is available only in the menu. It clones the default branch first, moves the existing installation to a timestamped sibling folder and starts with fresh settings. Earlier backups are kept.
 
 ### Manual Installation
 
 ```bash
-git clone https://github.com/RF-at-FH-Joanneum/Python-YTRipper.git
+git clone https://github.com/ThatOwl/Python-YTRipper.git
 cd Python-YTRipper
 
 python3 -m venv .venv

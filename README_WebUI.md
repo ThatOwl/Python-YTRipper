@@ -11,7 +11,9 @@ The first launch needs an internet connection to install Python packages.
 - **Linux / WSL** — Run `./start_web_ui.sh` from the project folder. On desktops that support running executable scripts, choose **Run in Terminal**.
 
 The launcher creates `.venv` if needed. On each launch it uses pip to install or upgrade packages from `requirements.txt` in that environment, which the CLI also uses.
-If the update fails, the launcher tries the installed packages. It does not update the repository itself.
+If pip fails, the launcher tries the installed packages.
+
+The launcher leaves the repository unchanged by default. To [update the current Git branch](README.md#updating-in-place) before starting, set `YTRIPPER_WEB_UPDATE_REPO=1`. If Git cannot update safely, startup stops before pip or the server runs. Leave this option off for offline use or ZIP installations.
 
 The default browser opens when the local server responds. If no browser opens (for example, in WSL), visit [http://127.0.0.1:8000/](http://127.0.0.1:8000/) or the address printed in the terminal.
 
@@ -41,6 +43,7 @@ The defaults work for local use. Set these variables before starting the launche
 
 | Variable | Default | Effect |
 | --- | --- | --- |
+| `YTRIPPER_WEB_UPDATE_REPO` | `0` | Set to `1` to update from the current branch's upstream before checking packages. |
 | `YTRIPPER_WEB_UPDATE` | `1` | Set to `0` to skip pip after the first successful setup. |
 | `YTRIPPER_WEB_OPEN_BROWSER` | `1` | Set to `0` to start the server without opening a browser. |
 | `YTRIPPER_WEB_PORT` | `8000` | Choose another port if the default is in use. |

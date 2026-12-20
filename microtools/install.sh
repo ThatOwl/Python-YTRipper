@@ -1,8 +1,9 @@
 #!/bin/bash
-# execute in empty directory, will detect existing repo or clone fresh if not found
+# Run without arguments for interactive setup or use --help for maintenance modes.
 set -e
 
 REPO_NAME="Python-YTRipper"
+REPO_URL="https://github.com/ThatOwl/Python-YTRipper.git"
 REPO_MARKER="source/yt_ripper.py"  # unique file to detect repo
 
 install_shell_aliases_config() {
@@ -54,7 +55,8 @@ install_shell_aliases() {
     local repo_root="$1"
     local aliases_file="$repo_root/microtools/shell_aliases.sh"
     local bashrc="$HOME/.bashrc"
-    local source_line="source $aliases_file"
+    local source_line
+    printf -v source_line 'source %q' "$aliases_file"
 
     if [ ! -f "$aliases_file" ]; then
         echo "Warning: alias file not found: $aliases_file"
@@ -81,6 +83,7 @@ print_post_install_help() {
     echo "Repository: $repo_root"
     echo "Start the app with:"
     echo "  cd $repo_root"
+    if [ -f "$repo_root/start_web_ui.sh" ]; then echo "  ./start_web_ui.sh"; fi
     echo "  ./start_w_args.sh --loop"
     echo "  ./start_autotagger_w_args.sh --loop"
     echo "  tagDir ~/Music"
@@ -94,103 +97,135 @@ print_post_install_help() {
     echo "  source $repo_root/.venv/bin/activate"
 }
 
-# Function to find repo root
 find_repo_root() {
-    local current_dir="$PWD"
-
-    # Check if we're already inside a repo
-    if [ -f "$current_dir/$REPO_MARKER" ]; then
-        echo "$current_dir"
-        return 0
+    local bundled dir found=""
+    bundled="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    if [ -f "$bundled/$REPO_MARKER" ]; then
+        echo "$bundled"
+    elif [ -f "$PWD/$REPO_MARKER" ]; then
+        echo "$PWD"
+    else
+        for dir in */; do
+            [ -f "$dir$REPO_MARKER" ] || continue
+            if [ -n "$found" ]; then
+                echo "Multiple installations found. Run from the intended repository." >&2
+                return 1
+            fi
+            found="$(cd "$dir" && pwd)"
+        done
+        echo "$found"
     fi
-
-    # Check if repo exists in current directory (any name)
-    for dir in */; do
-        if [ -f "${dir}${REPO_MARKER}" ]; then
-            echo "$(cd "$dir" && pwd)"
-            return 0
-        fi
-    done
-
-    return 1
 }
 
-# Try to find existing repo
-REPO_ROOT=$(find_repo_root 2>/dev/null || echo "")
+update_repository() {
+    local branch remote ref
+    if [ ! -e .git ] || ! branch=$(git symbolic-ref --quiet --short HEAD); then
+        echo "Update requires a Git checkout on a branch." >&2
+        return 1
+    fi
+    if ! remote=$(git config --get "branch.$branch.remote") ||
+       ! ref=$(git config --get "branch.$branch.merge"); then
+        echo "Branch $branch has no configured upstream." >&2
+        return 1
+    fi
+    echo "Updating $branch from $remote ($ref). Local changes:"
+    git status --short --untracked-files=no
+    # Fetch exactly the upstream. Git checks the index and working tree for
+    # conflicts, including ignored files, without stashing local changes.
+    git fetch --no-tags -- "$remote" "$ref"
+    git merge --ff-only --no-autostash --no-overwrite-ignore FETCH_HEAD
+}
 
-if [ -n "$REPO_ROOT" ]; then
-    echo "Detected existing repository at: $REPO_ROOT"
-    echo ""
-    echo "Options:"
-    echo "1) Update (clone fresh, may overwrite settings)"
-    echo "2) Use existing installation"
-    echo "3) Cancel"
-    read -p "Enter choice [1-3]: " choice
+install_dependencies() {
+    if [ ! -d .venv ]; then
+        python3 -m venv .venv
+    fi
+    if [ ! -x .venv/bin/python ]; then
+        echo "Missing .venv/bin/python. Check the existing virtual environment." >&2
+        return 1
+    fi
+    .venv/bin/python -m pip install --require-virtualenv --no-input "$@" -r requirements.txt
+}
 
-    case $choice in
-        1)
-            echo "Updating repository..."
-            PARENT_DIR="$(dirname "$REPO_ROOT")"
-            cd "$PARENT_DIR"
-            CURRENT_NAME="$(basename "$REPO_ROOT")"
+fresh_install() {
+    local root="$1" backup
+    if [ -z "$root" ]; then
+        git clone "$REPO_URL" "$REPO_NAME"
+        cd "$REPO_NAME"
+        return
+    fi
 
-            if [ -d "${CURRENT_NAME}_backup" ]; then
-                rm -rf "${CURRENT_NAME}_backup"
-            fi
-            mv "$CURRENT_NAME" "${CURRENT_NAME}_backup"
-            echo "Backed up existing repo to: ${CURRENT_NAME}_backup"
-            ;;
-        2)
-            echo "Using existing installation at: $REPO_ROOT"
-            cd "$REPO_ROOT"
+    cd "$(dirname "$root")"
+    backup="${root}_backup_$(date +%Y%m%d_%H%M%S)"
+    if [ -e "$backup" ] || [ -L "$backup" ]; then
+        echo "Backup path already exists: $backup" >&2
+        return 1
+    fi
+    # Finish cloning before moving the old installation or any of its settings.
+    git clone "$REPO_URL" "${backup}.new"
+    mv "$root" "$backup"
+    echo "Previous installation saved at $backup"
+    mv "${backup}.new" "$root"
+    cd "$root"
+}
 
-            # Check if venv exists, create if missing
-            if [ ! -d ".venv" ]; then
-                echo "Creating virtual environment..."
-                python3 -m venv .venv
-                source .venv/bin/activate
-                pip install -r requirements.txt
-            else
-                source .venv/bin/activate
-                echo "Virtual environment already active."
-            fi
-
-            install_shell_aliases_config "$REPO_ROOT"
-            install_shell_aliases "$REPO_ROOT"
-
-            deactivate
-            print_post_install_help "$REPO_ROOT"
-            exit 0
-            ;;
-        3)
-            echo "Cancelled."
-            exit 0
-            ;;
-        *)
-            echo "Invalid choice. Cancelled."
-            exit 1
-            ;;
+main() {
+    local mode="${1:-}" root choice
+    if [ "$#" -gt 1 ]; then
+        echo "Specify only one mode." >&2
+        return 1
+    fi
+    case "$mode" in
+        --help|-h)
+            echo "Usage: install.sh [--update | --dependencies | --repair | --repo-only]"
+            echo "Without arguments, install or choose a maintenance option."
+            return ;;
+        ""|--update|--dependencies|--repair|--repo-only) ;;
+        *) echo "Unknown option: $mode. See --help." >&2; return 1 ;;
     esac
-fi
+    root=$(find_repo_root)
+    if [ -z "$root" ]; then
+        if [ -n "$mode" ]; then
+            echo "No existing Python-YTRipper installation found." >&2
+            return 1
+        fi
+        mode=fresh
+    elif [ -z "$mode" ]; then
+        echo "Existing installation: $root"
+        echo "1) Update in place (Git and Python packages)"
+        echo "2) Update Python packages only"
+        echo "3) Repair installation (dependencies and shell aliases)"
+        echo "4) Fresh install with backup (default branch, new settings)"
+        echo "5) Cancel"
+        read -r -p "Enter choice [1-5]: " choice
+        case "$choice" in
+            1) mode=--update ;;
+            2) mode=--dependencies ;;
+            3) mode=--repair ;;
+            4) mode=fresh ;;
+            5) return ;;
+            *) echo "Invalid choice." >&2; return 1 ;;
+        esac
+    fi
 
-# Clone the repository (fresh install or after update)
-echo "Cloning repository..."
-git clone https://github.com/ThatOwl/Python-YTRipper.git
+    if [ "$mode" = fresh ]; then
+        fresh_install "$root"
+    else
+        cd "$root"
+    fi
+    if [ "$mode" = --update ] || [ "$mode" = --repo-only ]; then
+        update_repository
+        if [ "$mode" = --repo-only ]; then return; fi
+    fi
+    if [ "$mode" = --update ] || [ "$mode" = --dependencies ]; then
+        install_dependencies --upgrade
+        echo "Update complete: $PWD"
+    else
+        install_dependencies
+        install_shell_aliases_config "$PWD"
+        install_shell_aliases "$PWD"
+        print_post_install_help "$PWD"
+    fi
+}
 
-cd "$REPO_NAME"
-
-# Create virtual environment and activate
-echo "Setting up virtual environment..."
-python3 -m venv .venv
-source .venv/bin/activate
-
-# Install dependencies
-echo "Installing dependencies..."
-pip install -r requirements.txt
-
-deactivate
-
-install_shell_aliases_config "$(pwd)"
-install_shell_aliases "$(pwd)"
-
-print_post_install_help "$(pwd)"
+main "$@"

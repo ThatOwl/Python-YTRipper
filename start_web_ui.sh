@@ -7,6 +7,10 @@ cd "$SCRIPT_DIR" || exit 1
 
 echo "Repository root: $SCRIPT_DIR"
 
+if [ "${YTRIPPER_WEB_UPDATE_REPO:-0}" = "1" ]; then
+    bash "$SCRIPT_DIR/microtools/install.sh" --repo-only || exit 1
+fi
+
 VENV_DIR=".venv"
 if [ ! -d "$VENV_DIR" ]; then
     echo "Creating virtual environment..."
