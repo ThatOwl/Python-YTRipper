@@ -2,9 +2,49 @@
 
 Tested 2026-12-20 on `feature/web-gui-v1-foundation`. Started at `90e87b0` with local Web UI documentation edits. The branch advanced to `a1efafa` during the run. The follow-up included the working-tree installer, launcher and installer test changes. I compared the tested source, launchers, microtools and tests to the workspace at the end. No application changes were needed for the probes.
 
-**Recommendation — fix QA-1 before release.** After a failed transfer the same command can exit successfully with no playable file. The ordinary suite passed 148/148, plus 5 CLI subprocess tests. The 10 additional opt-in probes passed 4 and reproduced the 6 issues below.
+**Release recommendation — address QA-1 and QA-7 first.** Both can overwrite existing user data. The ordinary suite passed 148/148, plus 5 CLI subprocess tests. The first 10 targeted probes passed 4 and reproduced QA-1 through QA-6.
 
-## Open findings
+## Follow-up at `d38fe7c` on 2026-12-20
+
+The application source matched the first run. I used the same isolated environment, fresh output directories for control runs, and disposable files for all overwrite checks. No user media was involved.
+
+### What blocks testing
+
+| Workflow | Blocker | What could still be verified |
+|---|---|---|
+| Retry a failed item or change formats in a populated directory | QA-1 bypasses the transfer and may retag the wrong file. | Fresh-folder download and decoding succeeded for the same failed item. |
+| End-to-end CSV batch processing | QA-8 fails before the first URL. | The identical TXT batch continued after an unavailable video, wrote two result rows and returned 1. |
+| Web playlist report and automatic metadata writes | QA-9 and QA-10 stop the workflow after download. | CLI result saving and the manual tagging worker ran independently. |
+| Successful live MusicBrainz enrichment | All five new lookups returned HTTP 503. | Conservative skip worked, and an offline explicit-metadata fixture verified actual writes. |
+| Numeric 30 fps, strict maximum resolution, editing during inspection | QA-2 through QA-5 prevent specific acceptance cases. | Normalized selector inputs and waiting for inspection before editing allowed other cases to run. No blocker for general playback or basic job submission. |
+
+### New evidence and findings
+
+| ID and priority | Reproduction and reason | Expected and observed |
+|---|---|---|
+| QA-1 High, expanded | Request video with Autotag on beside a pre-tagged, same-title MP3. Supply explicit music metadata, no video stream and process the queued package. | Expected video failure and untouched audio. The result succeeded with the MP3 path. Artist/title changed from Original / Old to Replacement / Incoming. The worker trusts the path supplied by the downloader. |
+| QA-7 High | Pass a disposable batch result CSV to `apply-csv`. Both kinds of report are CSVs, so picking the wrong one is plausible. | Expected schema rejection without modification. Exit 0, original columns and data replaced by an empty suggestion row. [Reader and writer](source/autotagging/standalone/local_directory.py#L704) discard unknown fields and rewrite the input. |
+| QA-8 High | Run `./start_w_args.sh -f fresh.csv` with one valid video URL per row. | Expected the same URLs as TXT. Exit 1, `name 'csv' is not defined` at [csv.reader](source/infrastructure/os_interactions.py#L104). Reproduced with and without a params line. |
+| QA-9 Medium | Enable Save results on a web playlist with successful and failed tracks. | Expected a CSV and link or path. No CSV on disk, empty `results_path`. CLI saved a report for the playlist. The [web runner](source/application/download_job_service.py#L123) calls the orchestrator directly. |
+| QA-10 Medium | Enable Autotag on a web job without a separate worker running. | Expected automatic processing as in CLI. All five packages remained pending until a manual worker was started. Also reproduced with explicit metadata that requires no remote enrichment. The [worker launch](source/cli/cli_command.py#L432) is in CLI code. |
+| QA-11 Medium | Leave a truncated JSON file in a disposable queue's done folder, then run a worker with one healthy pending item. | Expected the pending item to proceed. Worker startup raises JSONDecodeError while [loading queue history](source/autotagging/runtime_tagging/package_builder.py#L261). |
+| QA-12 Medium | Scan a zero-byte `Artist - Empty.mp3` with `--no-enrich`, then apply suggestions. | Expected error or skip. The entry became write-ready and was marked written. It gained ID3 tags but FFprobe still found no audio frames. |
+| QA-13 Medium | Move an approved file after scanning, then run `apply-csv`. | The row correctly says source_not_found. The command reports errors but [exits 0](source/autotagging/standalone/app.py#L656), including when every write fails. A nonzero exit is the QA expectation for shell automation. |
+| QA-14 Medium | Force the worker to finish before the downloader saves the batch row, then test the reverse order. | Expected identical final reports. Worker-first lost the written state and title when [the download row replaced it](source/autotagging/runtime_tagging/results_report.py#L56). Audio tags were correct in both orders. Controlled ordering, frequency in live runs unknown. |
+| QA-15 Medium | Seed a persisted running job from an earlier process, then construct a fresh job service. | Expected an interrupted state or recovery. The service reports no thread left to wait for but still displays running. Simulated restart state, no live server crash required. |
+| QA-16 Low | Compare web playlist detail with the output folder. | Each successful item has the right path, but the playlist directory field is blank even though the directory exists. |
+
+### Live playlist and recovery controls
+
+- Used the [six-track fixture](https://www.youtube.com/playlist?list=PLK-wX9rC-lPPgFaXPQuyVX-WfW8EWHA_3) from `tests/manual_testing.py`. CLI info and Chromium inspection agreed on the title and six entries. Applied audio-only MP3, 48k, no date prefix, Autotag and Save results. Changed the directory and disabled Autotag after submission. The active job kept its original settings.
+- The web job finished partial with five successes, one transfer retry exhaustion and the correct event. All five MP3s decoded fully. Progress stayed at 0/0 while two MP3s were on disk, then jumped to 6/6 processed with one failure. Only final item reporting was verified.
+- Retried the same playlist through CLI with `-a true -a3 true -au 48k -nd true -sr true -at false` and the same directory. Exit 0, six successes. The CSV marked item three (`-RFEfW8pavY`) downloaded, pointing to its zero-byte M4A. A new TXT batch with unavailable `BaW_jenozKc` followed by item three produced a playable MP3 and one correctly recorded failure.
+- Manual `run --idle-timeout 2 --poll-interval 0.2` drained the five pending web packages. Each unsafe candidate was skipped. Separately, moving a generated MP3 caused a worker failure, dry-run retry preserved the queue, and restoring the file then retrying wrote the expected title once.
+- Reviewed Unicode M4A tags survived a CSV round trip. Default missing-only mode preserved a title edited after scanning, filled the album and skipped an identical rerun. Explicit overwrite-all applied the reviewed artist and title.
+
+Run `.venv/bin/python -m unittest tests.qa_workflows -v` separately. [The 13 follow-up probes](tests/qa_workflows.py) produced 2 passes, 9 assertion failures and 2 application exceptions (QA-8 and QA-11). They deliberately expose unfixed behavior. The tests use temporary directories, generated tones, real conversion and tagging, and controlled stream sources.
+
+## First pass findings
 
 | ID and priority | Reproduction and expectation | Actual behavior and likely cause |
 |---|---|---|
@@ -37,7 +77,7 @@ Use the project venv with requirements installed. The browser test additionally 
 
 The last two commands return nonzero on this snapshot. [qa_smoke.py](tests/qa_smoke.py) runs 9 tests with 5 failures. [qa_browser.py](tests/qa_browser.py) runs 1 failing test without contacting YouTube. The legacy `pytube_interface_test.py` imports the retired `Old.pytube_interface` and was excluded.
 
-## Run log
+## First pass run log
 
 | Scenario and reason | Expected | Observed |
 |---|---|---|
@@ -48,7 +88,7 @@ The last two commands return nonzero on this snapshot. [qa_smoke.py](tests/qa_sm
 | Interactive `--loop`, enter `--help` and `q` — check prompt recovery | Usage then clean exit | Pass via piped input, exit 0. Bare `help` inside the loop was treated as a URL. Five CLI subprocess tests also passed. |
 | TXT batch with `param: -a false -q high`, `bad` and the live URL on separate lines, CLI `-a true -a3 true -at true -sr true -o "new audio"` — check precedence, duplicates and reporting | Ignore bad line, reuse MP3, start worker, save one row | Pass for processing. One skipped line, one success. Reporting caveat — CSV says downloaded even though CLI skipped the existing MP3. |
 | Standalone `status`, then `run --idle-timeout 1 --poll-interval 0.1` for two prepared packages, plus batch worker — check queue and conservative writes | Pending packages reach terminal state, weak guesses never overwrite metadata | Both preparation jobs reached done. Batch worker skipped unsafe title split at 0.6 confidence and updated CSV. Live MusicBrainz returned HTTP 503, so successful live enrichment remains unverified. |
-| Synthetic two-item playlist — test partial failure and automatic writes without changing user files | Missing audio fails, second converts and tags from explicit metadata | Pass. Mocked playlist and stream transport, generated AAC tone, actual FFmpeg conversion and worker. Mutagen read Studio / Tone from the MP3 and full decode passed. No live playlist transfer attempted. |
+| Synthetic two-item playlist — test partial failure and automatic writes without changing user files | Missing audio fails, second converts and tags from explicit metadata | Pass. Mocked playlist and stream transport, generated AAC tone, actual FFmpeg conversion and worker. Mutagen read Studio / Tone from the MP3 and full decode passed. See the follow-up above for live playlist coverage. |
 | Controlled selection matrix — check defaults and fallbacks | Numeric ordering, bitrate priority, quality aliases, unavailable FPS fallback and clear errors for empty lists | Pass for these cases. See QA-2, QA-3, QA-4 and QA-6 for exceptions. |
 | Web launch with `YTRIPPER_WEB_UPDATE=0 YTRIPPER_WEB_OPEN_BROWSER=0 YTRIPPER_WEB_PORT=18651 ./start_web_ui.sh` — check manual startup and refresh | Reachable on loopback, health checks succeed | Pass. Chromium loaded the page, Refresh Health showed 5/5. Dark theme survived reload. |
 | Load Data Saver, set output folder, 144p and 48k, disable autotag, apply and save — check preset edits | Start at 720p/30, save edits to default config | Pass. Verified JSON on disk and fields after reload. |

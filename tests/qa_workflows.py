@@ -1,0 +1,241 @@
+"""Offline recovery and data integrity checks. Run separately from discovery."""
+
+import csv
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from mutagen.easyid3 import EasyID3
+from mutagen.mp4 import MP4
+
+from tests.qa_smoke import audio, clip
+from application.download_job_service import DownloadJobService
+from application.download_orchestrator import DownloadOrchestrator
+from application.job_event_store import JobEventStore
+from application.job_store import JobStore
+from application.state_models import JobDetail, JobSummary
+from autotagging.runtime_tagging.package_builder import TaggingQueueStore
+from autotagging.runtime_tagging.results_report import TaggingResultsReport
+from autotagging.runtime_tagging.worker import TaggingWorker
+from autotagging.standalone.local_directory import LocalDirectoryTagger
+from infrastructure.os_interactions import OSInteractions
+from utility.utils import DownloadOptions
+
+
+class WorkflowChecks(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.queue = TaggingQueueStore(self.root / "queue")
+        self.fetcher = Mock()
+        self.download = DownloadOrchestrator(
+            vid_fetcher=self.fetcher, tagging_queue_store=self.queue,
+            thumbnail_handler=Mock(download_thumbnail=Mock(return_value=None)),
+        )
+        self.opts = DownloadOptions(
+            default_download_directory=str(self.root), no_dir_date=True,
+            audio_only=True, audio_mp3=True, autotag=True, save_results=True,
+        )
+        self.worker = TaggingWorker(queue_store=self.queue, musicbrainz_enricher=Mock())
+
+    def tone(self, name):
+        if not shutil.which("ffmpeg"):
+            self.skipTest("requires FFmpeg")
+        path = self.root / name
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1",
+            "-metadata", "artist=Original", "-metadata", "title=Old", str(path),
+        ], check=True)
+        return path
+
+    def track(self):
+        stream = audio(96)
+        stream.download = Mock(return_value=str(self.tone("source.m4a")))
+        item = clip(stream)
+        item.metadata = {"music": {"artist": "Replacement", "song": "Incoming"}}
+        return item
+
+    def test_batch_input_formats(self):
+        urls = ["https://youtu.be/BaW_jenozKc", "https://youtu.be/aqz-KE-bpKQ"]
+        for suffix in ("txt", "csv"):
+            with self.subTest(suffix=suffix):
+                path = self.root / f"batch.{suffix}"
+                path.write_text("param: -a true\n" + "\n".join(urls), encoding="utf-8")
+                self.assertEqual(OSInteractions.load_batch_urls(path), (urls, "-a true"))
+
+    def test_video_request_leaves_existing_audio_alone(self):
+        old = self.tone("Example.mp3")
+        before = old.read_bytes()
+        self.opts.audio_only = self.opts.audio_mp3 = False
+        item = self.track()  # No video stream to satisfy this request.
+        result = self.download.download_single(self.opts, self.root, video_obj=item)
+        self.worker.process_next_pending_package()
+        self.assertEqual(dict(EasyID3(old)), {"artist": ["Original"], "title": ["Old"]})
+        self.assertEqual(old.read_bytes(), before)
+        self.assertFalse(result.success)
+
+    def test_retry_after_restoring_moved_media(self):
+        result = self.download.download_single(self.opts, self.root, video_obj=self.track())
+        self.assertTrue(result.success, result.errors)
+        away = result.output_path.rename(self.root / "moved.mp3")
+        self.assertTrue(self.worker.process_next_pending_package())
+        job = result.tagging_job_id
+        self.assertEqual(len(self.queue.requeue_failed_packages(job_id=job, dry_run=True)), 1)
+        self.assertEqual(len(self.queue.list_state_files("failed")), 1)
+        away.rename(result.output_path)
+        self.assertEqual(len(self.queue.requeue_failed_packages(job_id=job)), 1)
+        self.assertTrue(self.worker.process_next_pending_package())
+        self.assertEqual(EasyID3(result.output_path)["title"], ["Incoming"])
+        self.assertEqual(self.queue.list_state_payloads("done")[0]["state"], "written")
+        self.assertFalse(self.worker.process_next_pending_package())
+
+    def test_batch_report_preserves_worker_result_in_both_orders(self):
+        for worker_first in (False, True):
+            with self.subTest(worker_first=worker_first):
+                report = self.root / f"{worker_first}.csv"
+                item = self.track()
+                item.title = f"Track {worker_first}"
+                result = self.download.download_single(
+                    self.opts, self.root, video_obj=item, results_report_path=report,
+                )
+                self.assertTrue(result.success, result.errors)
+                if worker_first:
+                    self.assertTrue(self.worker.process_next_pending_package())
+                TaggingResultsReport().upsert_download_results([result], report_path=report)
+                if not worker_first:
+                    self.assertTrue(self.worker.process_next_pending_package())
+                self.assertEqual(EasyID3(result.output_path)["title"], ["Incoming"])
+                with report.open(encoding="utf-8", newline="") as handle:
+                    row, = csv.DictReader(handle)
+                self.assertEqual(row["tag_state"], "written")
+                self.assertEqual(row["written_title"], "Incoming")
+
+    def test_wrong_report_is_never_rewritten(self):
+        report = self.root / "batch.csv"
+        before = b"video_url,source_title,download_status\nhttps://youtu.be/aqz-KE-bpKQ,Example,downloaded\n"
+        report.write_bytes(before)
+        try:
+            LocalDirectoryTagger().apply_csv(report)
+        except ValueError:
+            pass  # Rejecting an incompatible schema is a safe outcome.
+        self.assertEqual(report.read_bytes(), before)
+
+    def test_csv_review_preserves_later_edits_and_handles_unicode(self):
+        path = self.tone("Björk - Jóga.m4a")
+        report = self.root / "review.csv"
+        tool = LocalDirectoryTagger()
+        tool.scan_directory(self.root, report_csv=report, include_tagged=True, enrich=False)
+        with report.open(encoding="utf-8", newline="") as handle:
+            row, = csv.DictReader(handle)
+        row.update(apply_mode="write", title_to_write="Jóga", artist_to_write="Björk",
+                   album_to_write="Álbum")
+        with report.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(row))
+            writer.writeheader()
+            writer.writerow(row)
+        edited = MP4(path)
+        edited["©nam"] = ["Manual change"]
+        edited.save()
+        self.assertEqual(tool.apply_csv(report)["rows_written"], 1)
+        self.assertEqual(MP4(path)["©nam"], ["Manual change"])
+        self.assertEqual(MP4(path)["©alb"], ["Álbum"])
+        self.assertEqual(tool.apply_csv(report)["rows_skipped"], 1)
+        tool.apply_csv_with_overwrite_mode(report, overwrite_mode="all")
+        self.assertEqual(MP4(path)["©nam"], ["Jóga"])
+        self.assertEqual(MP4(path)["©ART"], ["Björk"])
+
+    def test_damaged_history_does_not_block_pending_audio(self):
+        result = self.download.download_single(self.opts, self.root, video_obj=self.track())
+        self.assertTrue(result.success, result.errors)
+        history = self.queue.ensure_queue_dirs()["done"] / "incomplete.json"
+        history.write_text('{"state":', encoding="utf-8")
+        self.worker.idle_timeout = 0
+        self.assertEqual(self.worker.run_until_idle(), 1)
+        self.assertEqual(EasyID3(result.output_path)["title"], ["Incoming"])
+
+    def test_empty_mp3_is_not_a_successful_tag_write(self):
+        invalid = self.root / "Artist - Empty.mp3"
+        invalid.touch()
+        tool = LocalDirectoryTagger()
+        report = self.root / "review.csv"
+        tool.scan_directory(self.root, report_csv=report, enrich=False)
+        outcome = tool.apply_csv(report)
+        self.assertEqual(outcome["rows_written"], 0)
+        self.assertEqual(invalid.stat().st_size, 0)
+
+    def test_apply_csv_reports_missing_file_to_shell(self):
+        report = self.root / "review.csv"
+        with report.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["path", "apply_mode", "title_to_write"])
+            writer.writerow([self.root / "gone.mp3", "write", "Missing"])
+        script = Path(__file__).resolve().parents[1] / "source" / "run_tagging_worker.py"
+        run = subprocess.run(
+            [sys.executable, str(script), "apply-csv", "--csv", str(report)],
+            cwd=self.root, capture_output=True, text=True, timeout=10,
+        )
+        self.assertIn("rows_errored=1", run.stdout)
+        self.assertNotEqual(run.returncode, 0)
+
+    def web_service(self):
+        return DownloadJobService(
+            job_store=JobStore(self.root / "jobs"),
+            event_store=JobEventStore(self.root / "events.jsonl"),
+        )
+
+    def web_playlist(self):
+        service = self.web_service()
+        self.fetcher.get_playlist_obj.return_value = SimpleNamespace(
+            title="Mix", videos=[clip(title="Missing"), self.track()],
+        )
+        # Exercise the default web runner, substituting only a local media source and queue.
+        with patch.object(self.download.urlh, "is_accessible", return_value=True), patch(
+            "application.download_orchestrator.DownloadOrchestrator", return_value=self.download,
+        ):
+            job = service.start_url_job(url="https://youtube.com/playlist?list=PLdemo", options=self.opts)
+            self.assertTrue(service.wait_for_job(job.job_id, timeout=10))
+        detail = service.get_job_detail(job.job_id)
+        self.assertEqual(detail.summary.status, "partial")
+        self.assertEqual([item.success for item in detail.items], [False, True])
+        return detail
+
+    def test_web_playlist_records_saved_results(self):
+        self.opts.autotag = False
+        detail = self.web_playlist()
+        reports = list(self.root.rglob("*.csv"))
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(Path(detail.summary.results_path), reports[0])
+        with reports[0].open(encoding="utf-8", newline="") as handle:
+            self.assertEqual(len(list(csv.DictReader(handle))), 2)
+
+    def test_web_playlist_records_real_directory(self):
+        self.opts.autotag = False
+        detail = self.web_playlist()
+        self.assertTrue((self.root / "Mix" / "Example.mp3").is_file())
+        self.assertEqual(detail.summary.playlist_dir, str(self.root / "Mix"))
+
+    def test_web_autotag_processes_explicit_metadata(self):
+        detail = self.web_playlist()
+        path = Path(detail.items[1].output_path)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if self.queue.list_state_files("done"):
+                break
+            time.sleep(0.1)
+        self.assertEqual(len(self.queue.list_state_files("pending")), 0)
+        self.assertEqual(EasyID3(path)["title"], ["Incoming"])
+
+    def test_web_restart_does_not_show_dead_job_as_running(self):
+        self.web_service().job_store.save_detail(JobDetail(summary=JobSummary(
+            job_id="interrupted", status="running", started_at="2026-01-01T00:00:00+00:00",
+        )))
+        restarted = self.web_service()
+        self.assertTrue(restarted.wait_for_job("interrupted", timeout=0))
+        self.assertNotEqual(restarted.get_job_summary("interrupted").status, "running")
