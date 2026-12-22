@@ -63,9 +63,8 @@ class TaggingResultsReport:
     ) -> Path:
         path = Path(report_path)
         with self._edit_rows(path) as indexed_rows:
-            for result in results:
-                row = self._row_from_download_result(result)
-                key = self._row_key(row)
+            rows = (self._row_from_download_result(result) for result in results)
+            for key, row in self._index_occurrences(rows):
                 existing = indexed_rows.get(key)
                 if row["job_id"] and existing and existing["tag_state"]:
                     # The worker may finish before the downloader seeds this row.
@@ -105,7 +104,7 @@ class TaggingResultsReport:
                     mode = stat.S_IMODE(os.fstat(handle.fileno()).st_mode)
                     handle.seek(0)
                     rows = [self._normalize_row(row) for row in csv.DictReader(handle, strict=True)]
-            indexed = {self._row_key(row): row for row in rows}
+            indexed = dict(self._index_occurrences(rows))
             yield indexed
             temp = NamedTemporaryFile(
                 mode="w", dir=path.parent, suffix=".tmp", newline="", encoding="utf-8", delete=False,
@@ -219,6 +218,19 @@ class TaggingResultsReport:
             return final_output_path
         return None
 
+    def _index_occurrences(self, rows):
+        # Without a tagging job, distinguish repeated playlist entries by
+        # their ordinal among matching rows. Replaying the same list is stable.
+        counts: dict[str, int] = {}
+        for row in rows:
+            key = self._row_key(row)
+            if not row["job_id"]:
+                ordinal = counts.get(key, 0)
+                counts[key] = ordinal + 1
+                if ordinal:
+                    key = f"{key}\0{ordinal}"
+            yield key, row
+
     @staticmethod
     def _row_key(row: dict[str, str]) -> str:
         job_id = str(row.get("job_id", "") or "").strip()
@@ -273,6 +285,8 @@ class TaggingResultsReport:
         if state == "written":
             return "written"
         if state == "skipped":
+            if "manual review" in str(write_result.get("status", "")):
+                return write_result["status"]
             if enrichment_result.get("status") == "matched":
                 return f"enriched_not_safe:{enrichment_result.get('source', '') or resolved_tags.get('source', '')}"
             return f"candidate_not_safe:{resolved_tags.get('source', '')}"

@@ -38,6 +38,8 @@ class DownloadJobService:
         self.session_id = session_id or str(uuid.uuid4())
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.RLock()
+        if self._download_runner is None:
+            self._resume_web_tagging()
 
     def start_url_job(self, *, url: str, options: DownloadOptions) -> JobSummary:
         option_snapshot = self.config_service.clone_options(options)
@@ -83,6 +85,9 @@ class DownloadJobService:
             if detail is None:
                 return None
             detail.events = self.event_store.read_events(job_id=job_id)
+            for item in detail.items:
+                if item.tagging_package_path:
+                    item.tagging_status = self._package_status(Path(item.tagging_package_path))
             return detail
 
     def get_job_summary(self, job_id: str) -> JobSummary | None:
@@ -141,24 +146,60 @@ class DownloadJobService:
             orchestrator.os_handler.save_download_results(
                 results, report_path.parent, report_path=report_path,
             )
+        # Persist the job's package references before any web worker can claim them.
+        self._finalize_job(job_id, results, playlist_dir=orchestrator.playlist_dir, report_path=report_path)
         packages = [item.tagging_package_path for item in results if item.success and item.tagging_package_path]
         if options.autotag and packages:
-            threading.Thread(
-                target=self._tag_packages,
-                args=(orchestrator.tagging_queue_store, packages),
-                name=f"autotag-{job_id}", daemon=True,
-            ).start()
-        self._finalize_job(job_id, results, playlist_dir=orchestrator.playlist_dir, report_path=report_path)
+            self._start_tagging(job_id, orchestrator.tagging_queue_store, packages)
 
     @staticmethod
-    def _tag_packages(queue_store, packages: list[Path]) -> None:
-        from autotagging.runtime_tagging.worker import TaggingWorker
+    def _package_status(package: Path) -> str:
+        root = package.parent.parent
+        if (root / "failed" / ("report-" + package.name)).is_file():
+            return "report update failed"
+        for state in ("pending", "processing", "failed", "done"):
+            if (root / state / package.name).is_file():
+                return state
+        return "unknown"
+
+    def _resume_web_tagging(self) -> None:
+        from autotagging.runtime_tagging.package_builder import TaggingQueueStore
+
+        for summary in self.job_store.list_summaries():
+            if not summary.option_snapshot.get("autotag"):
+                continue
+            detail = self.job_store.get_detail(summary.job_id)
+            if detail is None:
+                continue
+            queues: dict[Path, list[Path]] = {}
+            for item in detail.items:
+                if not item.success or not item.tagging_package_path:
+                    continue
+                package = Path(item.tagging_package_path)
+                if package.parent.name != "pending" or package.suffix != ".json":
+                    continue
+                if self._package_status(package) in ("pending", "processing"):
+                    queues.setdefault(package.parent.parent, []).append(package)
+            for root, packages in queues.items():
+                self._start_tagging(summary.job_id, TaggingQueueStore(root), packages, resume=True)
+
+    def _start_tagging(self, job_id, queue_store, packages, *, resume=False) -> None:
+        threading.Thread(
+            target=self._tag_packages,
+            args=(queue_store, packages),
+            kwargs={"resume": resume},
+            name=f"autotag-{job_id}", daemon=True,
+        ).start()
+
+    @staticmethod
+    def _tag_packages(queue_store, packages: list[Path], *, resume=False) -> None:
+        from autotagging.runtime_tagging.worker import PackageAlreadyClaimed, TaggingWorker
 
         worker = TaggingWorker(queue_store=queue_store)
         for package in packages:
             try:
-                worker.process_package_file(package)
-            except FileNotFoundError:
+                worker.process_package_file(package, resume=resume)
+            except PackageAlreadyClaimed:
                 # A standalone worker can claim the same pending package first.
                 logger.info("Tagging package already claimed: %s", package)
             except Exception:
@@ -269,6 +310,8 @@ class DownloadJobService:
             success=result.success,
             output_path=str(result.output_path or ""),
             error="; ".join(result.errors),
+            tagging_package_path=str(result.tagging_package_path.resolve()) if result.tagging_package_path else "",
+            tagging_status=result.tagging_state,
         )
 
     @staticmethod

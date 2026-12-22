@@ -80,6 +80,8 @@ class JobItemStatus:
     success: bool | None = None
     output_path: str = ""
     error: str = ""
+    tagging_package_path: str = ""
+    tagging_status: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,6 +92,8 @@ class JobItemStatus:
             "success": self.success,
             "output_path": self.output_path,
             "error": self.error,
+            "tagging_package_path": self.tagging_package_path,
+            "tagging_status": self.tagging_status,
         }
 
     @classmethod
@@ -102,6 +106,8 @@ class JobItemStatus:
             success=payload.get("success", None),
             output_path=str(payload.get("output_path", "") or ""),
             error=str(payload.get("error", "") or ""),
+            tagging_package_path=str(payload.get("tagging_package_path", "") or ""),
+            tagging_status=str(payload.get("tagging_status", "") or ""),
         )
 
 

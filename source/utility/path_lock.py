@@ -29,3 +29,25 @@ def publication_lock(path: Path):
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
             yield
+
+
+@contextmanager
+def package_lock(queue: Path, name: str):
+    """Hold ownership across pending/processing renames and release on process exit."""
+    import hashlib
+
+    # A bounded number of lock files avoids a growing directory of old claims.
+    locks = queue / ".claims"
+    locks.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(name.encode()).hexdigest()[:3]
+    with (locks / key).open("a+b") as lock:
+        if os.name == "posix":
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        else:
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        yield

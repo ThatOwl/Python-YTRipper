@@ -3,6 +3,7 @@ import argparse
 import datetime
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from typing import List
 
@@ -409,7 +410,10 @@ class CommandCLI(CLIBase):
         for key, value in options.to_dict().items():
             print(f"  {key}: {value}")
 
-    def _download_single_url(self, url: str, options: DownloadOptions, start_time: datetime.datetime | None = None) -> int:
+    def _download_single_url(
+        self, url: str, options: DownloadOptions, start_time: datetime.datetime | None = None,
+        report_id: str | None = None,
+    ) -> int:
         try:
             is_playlist = self.media_info_service.is_playlist(url)
             report_path: Path | None = None
@@ -417,10 +421,11 @@ class CommandCLI(CLIBase):
             if options.save_results and (start_time is not None or is_playlist):
                 if start_time is None and is_playlist:
                     playlist_name = self.media_info_service.get_playlist_title(url)
+                stamp = (start_time or datetime.datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
                 report_path = self.results_report.build_report_path(
                     options.default_download_directory,
                     playlist_name=playlist_name,
-                    timestamp_label=(start_time or datetime.datetime.now()).strftime("%Y-%m-%d_%H-%M-%S"),
+                    timestamp_label=f"{stamp}_{report_id or uuid.uuid4().hex[:12]}",
                     batch_mode=start_time is not None,
                 )
 
@@ -582,11 +587,12 @@ class CommandCLI(CLIBase):
         # affect this batch only. Restore the session runtime settings afterward.
         self._apply_runtime_options(effective_options)
         start_time = datetime.datetime.now()
+        report_id = uuid.uuid4().hex[:12]
         try:
             for idx, url in enumerate(valid_urls, 1):
                 print(f"\n[{idx}/{len(valid_urls)}] Processing: {url}")
 
-                if self._download_single_url(url, effective_options, start_time=start_time) == 0:
+                if self._download_single_url(url, effective_options, start_time=start_time, report_id=report_id) == 0:
                     success_count += 1
                 else:
                     fail_count += 1

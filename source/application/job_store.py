@@ -5,6 +5,7 @@ from pathlib import Path
 
 import utility.preferences as preferences
 from application.state_models import JobDetail, JobSummary
+from utility.atomic_json import write_json
 from utility.logger import get_logger
 
 logger = get_logger(__name__, "job_store_debug.log")
@@ -23,9 +24,7 @@ class JobStore:
 
         output_path = self._job_path(job_id)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = detail.to_dict()
-        with open(output_path, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2, ensure_ascii=False)
+        write_json(output_path, detail.to_dict())
         return output_path
 
     def save_summary(self, summary: JobSummary) -> Path:

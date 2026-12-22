@@ -1,6 +1,7 @@
 """Opt-in QA for identities, publishing, reports and web workers. No external traffic."""
 import csv
 import json
+import multiprocessing
 import os
 import subprocess
 import tempfile
@@ -52,6 +53,21 @@ def stress_row(args):
             success=True, errors=[], video_title=f"song{n}", video_url=f"url{n}",
             output_path=Path(f"{n}.mp3"), tagging_job_id=key,
         )], report_path=path)
+
+
+def delayed_cleanup(path, observed, resume):
+    original = Path.lstat
+
+    def observe(target):
+        info = original(target)
+        if target == path and not observed.is_set():
+            observed.set()
+            if not resume.wait(10):
+                raise TimeoutError("cleanup barrier")
+        return info
+
+    with patch.object(Path, "lstat", observe):
+        DownloadOrchestrator._remove_empty_target(path)
 
 
 class Recovery(unittest.TestCase):
@@ -305,6 +321,24 @@ class Recovery(unittest.TestCase):
         self.assertTrue(path.exists(), "late cleanup deleted a successfully published download")
         self.assertEqual(path.read_bytes(), before)
 
+    def test_late_cleanup_in_separate_process(self):
+        path = self.root / "Song.mp3"
+        path.touch()
+        context = multiprocessing.get_context("spawn")
+        observed, resume = context.Event(), context.Event()
+        child = context.Process(target=delayed_cleanup, args=(path, observed, resume))
+        child.start()
+        try:
+            self.assertTrue(observed.wait(10))
+            self.assertTrue(self.get(self.item()).success)
+            before = path.read_bytes()
+        finally:
+            resume.set()
+            child.join(10)
+        self.assertEqual(child.exitcode, 0)
+        self.assertEqual(path.read_bytes(), before)
+        decode(path)
+
     def test_report_threads_and_processes(self):
         for executor in (ThreadPoolExecutor, ProcessPoolExecutor):
             with self.subTest(executor=executor.__name__):
@@ -510,6 +544,47 @@ class Recovery(unittest.TestCase):
         self.assertTrue(rows(report)[0]["tag_state"] == "written" or
                         self.queue.list_state_files("failed") or self.queue.list_state_files("pending"),
                         "tag update was lost without a retryable package")
+
+    def test_report_retry_never_rewrites_the_recording(self):
+        report = self.root / "results.csv"
+        result = self.app().download_single(self.opts, self.root, video_obj=self.item(), results_report_path=report)
+        TaggingResultsReport().upsert_download_results([result], report_path=report)
+        with patch.object(self.worker.results_report, "update_from_package", side_effect=PermissionError()):
+            self.worker.process_next_pending_package()
+        before = result.output_path.read_bytes()
+        self.assertEqual(len(self.queue.requeue_failed_packages(job_id=result.tagging_job_id)), 1)
+        with patch.object(self.worker.tag_writer, "write_candidate") as write:
+            self.assertTrue(self.worker.process_next_pending_package())
+            write.assert_not_called()
+        self.assertEqual(rows(report)[0]["tag_state"], "written")
+        self.assertEqual(result.output_path.read_bytes(), before)
+        self.assertEqual(len(self.queue.list_state_files("done")), 1)
+        self.assertFalse(self.queue.list_state_files("failed"))
+
+    def test_resume_leaves_active_claim_alone(self):
+        item = self.get(self.item())
+        started, resume = threading.Event(), threading.Event()
+        write = self.worker._maybe_write_tags
+
+        def pause(payload):
+            started.set()
+            self.assertTrue(resume.wait(5))
+            return write(payload)
+
+        with ThreadPoolExecutor(2) as pool, patch.object(self.worker, "_maybe_write_tags", pause):
+            owner = pool.submit(self.worker.process_next_pending_package)
+            try:
+                self.assertTrue(started.wait(5))
+                other = pool.submit(self.jobs._tag_packages, self.queue, [item.tagging_package_path], resume=True)
+                self.assertEqual(self.jobs._package_status(item.tagging_package_path), "processing")
+            finally:
+                resume.set()
+            self.assertTrue(owner.result(timeout=5))
+            other.result(timeout=5)
+        self.assertEqual(self.jobs._package_status(item.tagging_package_path), "done")
+        self.assertEqual(len(self.queue.list_state_files("done")), 1)
+        self.assertFalse(self.queue.list_state_files("failed"))
+        self.assertEqual(EasyID3(item.output_path)["title"], ["Song"])
 
     def test_worker_losing_claim_continues(self):
         # The standalone consumer sees two pending packages, but the web

@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import utility.preferences as preferences
+from utility.atomic_json import write_json
+from utility.path_lock import package_lock
 from utility.utils import DownloadOptions
 
 from autotagging.runtime_tagging.event_logger import TaggingEventLogger
@@ -238,31 +240,34 @@ class TaggingQueueStore:
         recovered: list[Path] = []
         now = datetime.now(timezone.utc)
         for package_path in self.list_state_files("processing"):
-            payload = self.read_package(package_path)
-            lifecycle = dict(payload.get("lifecycle", {}) or {})
-            started_at = (
-                lifecycle.get("processing_at")
-                or lifecycle.get("last_transition_at")
-                or payload.get("created_at")
-            )
-            age_seconds = self._age_seconds(now, started_at)
-            if age_seconds is None or age_seconds < max_age_seconds:
-                continue
+            with package_lock(self.base_dir, package_path.name):
+                if not package_path.exists():
+                    continue
+                payload = self.read_package(package_path)
+                lifecycle = dict(payload.get("lifecycle", {}) or {})
+                started_at = (
+                    lifecycle.get("processing_at")
+                    or lifecycle.get("last_transition_at")
+                    or payload.get("created_at")
+                )
+                age_seconds = self._age_seconds(now, started_at)
+                if age_seconds is None or age_seconds < max_age_seconds:
+                    continue
 
-            payload = self.update_state(payload, "prepared")
-            lifecycle = dict(payload.get("lifecycle", {}) or {})
-            lifecycle["recovered_from_processing_at"] = _utc_now_iso()
-            lifecycle["recovery_count"] = int(lifecycle.get("recovery_count", 0) or 0) + 1
-            payload["lifecycle"] = lifecycle
-            recovered_path = self.move_package(package_path, "pending")
-            self.write_package(recovered_path, payload)
-            self.event_logger.emit_package_event(
-                "package_recovered",
-                payload,
-                queue_path=str(recovered_path),
-                recovered_from="processing",
-            )
-            recovered.append(recovered_path)
+                payload = self.update_state(payload, "prepared")
+                lifecycle = dict(payload.get("lifecycle", {}) or {})
+                lifecycle["recovered_from_processing_at"] = _utc_now_iso()
+                lifecycle["recovery_count"] = int(lifecycle.get("recovery_count", 0) or 0) + 1
+                payload["lifecycle"] = lifecycle
+                recovered_path = self.move_package(package_path, "pending")
+                self.write_package(recovered_path, payload)
+                self.event_logger.emit_package_event(
+                    "package_recovered",
+                    payload,
+                    queue_path=str(recovered_path),
+                    recovered_from="processing",
+                )
+                recovered.append(recovered_path)
         return recovered
 
     def list_state_payloads(self, state_name: str) -> list[dict[str, Any]]:
@@ -512,9 +517,7 @@ class TaggingQueueStore:
 
     @staticmethod
     def write_package(package_path: Path | str, payload: dict[str, Any]) -> None:
-        with open(package_path, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2, ensure_ascii=False)
-            handle.write("\n")
+        write_json(Path(package_path), payload)
 
     @staticmethod
     def summarize_package(payload: dict[str, Any]) -> dict[str, Any]:

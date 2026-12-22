@@ -5,6 +5,7 @@ from typing import Any, Callable
 
 from autotagging.runtime_tagging.media_identity import media_digest, remember_download
 
+from utility.path_lock import package_lock
 from utility.logger import get_logger
 
 from autotagging.core.candidate_resolver import CandidateResolver, TagCandidate
@@ -15,6 +16,10 @@ from autotagging.runtime_tagging.package_builder import TaggingQueueStore
 from autotagging.runtime_tagging.results_report import TaggingResultsReport
 
 logger = get_logger(__name__, "tagging_worker_debug.log")
+
+
+class PackageAlreadyClaimed(FileNotFoundError):
+    """The pending entry moved before this worker could claim it."""
 
 
 class TaggingWorker:
@@ -89,17 +94,33 @@ class TaggingWorker:
             time.sleep(self.poll_interval)
 
     def process_next_pending_package(self) -> bool:
-        pending_files = self.queue_store.list_state_files("pending")
-        if not pending_files:
-            return False
+        for package in self.queue_store.list_state_files("pending"):
+            try:
+                self.process_package_file(package)
+            except PackageAlreadyClaimed:
+                continue
+            return True
+        return False
 
-        package_path = pending_files[0]
-        self.process_package_file(package_path)
-        return True
+    def process_package_file(self, package_path: Path, *, resume: bool = False) -> Path:
+        with package_lock(self.queue_store.base_dir, package_path.name):
+            processing = self.queue_store.base_dir / "processing" / package_path.name
+            if not (resume and processing.is_file()):
+                try:
+                    processing = self.queue_store.move_package(package_path, "processing")
+                except FileNotFoundError as exc:
+                    if package_path.exists():
+                        raise
+                    raise PackageAlreadyClaimed(package_path) from exc
+            return self._process_claimed(processing)
 
-    def process_package_file(self, package_path: Path) -> Path:
-        processing_path = self.queue_store.move_package(package_path, "processing")
+    def _process_claimed(self, processing_path: Path) -> Path:
         payload = self.queue_store.read_package(processing_path)
+        if payload.get("report_only"):
+            return self._retry_report(processing_path, payload)
+        if payload.get("state") in {"written", "skipped", "enriched", "done", "failed"}:
+            # Restart after persisting the outcome but before publishing the report.
+            return self._finish_package(processing_path, payload)
         payload = self.queue_store.update_state(payload, "processing")
         self.queue_store.write_package(processing_path, payload)
         self._emit_progress(
@@ -129,45 +150,58 @@ class TaggingWorker:
                     completed_actions.append("enrich_candidate")
             payload["completed_actions"] = completed_actions
             payload, final_state = self._maybe_write_tags(payload)
-            target_state_dir = "failed" if final_state == "failed" else "done"
-            final_path = self.queue_store.move_package(processing_path, target_state_dir)
-            payload = self.queue_store.update_state(payload, final_state)
-            self.queue_store.write_package(final_path, payload)
-            self.results_report.update_from_package(payload)
-            self._emit_progress(
-                event="package_finished",
-                queue_from="pending",
-                queue_to=target_state_dir,
-                package_path=str(final_path),
-                job_id=str(payload.get("job_id", "") or ""),
-                state=str(payload.get("state", "") or ""),
-                write_status=str((payload.get("write_result", {}) or {}).get("status", "") or ""),
-                candidate_source=str((payload.get("resolved_tags", {}) or {}).get("source", "") or ""),
-                final_output_path=str(payload.get("final_output_path", "") or ""),
-            )
-            logger.info("Processed tagging package: %s", final_path)
-            return final_path
         except Exception as exc:
-            payload = self.queue_store.update_state(payload, "failed")
-            errors = list(payload.get("errors", []))
-            errors.append(str(exc))
-            payload["errors"] = errors
-            failed_path = self.queue_store.move_package(processing_path, "failed")
-            self.queue_store.write_package(failed_path, payload)
+            final_state = "failed"
+            payload.setdefault("errors", []).append(str(exc))
+            logger.warning("Failed tagging package: %s (%s)", processing_path, exc)
+
+        payload = self.queue_store.update_state(payload, final_state)
+        self.queue_store.write_package(processing_path, payload)
+        return self._finish_package(processing_path, payload)
+
+    def _finish_package(self, processing_path: Path, payload: dict[str, Any]) -> Path:
+        final_state = payload["state"]
+        target = "failed" if final_state == "failed" else "done"
+        try:
             self.results_report.update_from_package(payload)
-            self._emit_progress(
-                event="package_finished",
-                queue_from="pending",
-                queue_to="failed",
-                package_path=str(failed_path),
-                job_id=str(payload.get("job_id", "") or ""),
-                state="failed",
-                write_status=str(exc),
-                candidate_source=str((payload.get("resolved_tags", {}) or {}).get("source", "") or ""),
-                final_output_path=str(payload.get("final_output_path", "") or ""),
-            )
-            logger.warning("Failed tagging package: %s (%s)", failed_path, exc)
-            return failed_path
+        except Exception as exc:
+            # A report error must never make the caller repeat a media write.
+            logger.warning("Report update failed for %s: %s", processing_path, exc)
+            if target == "done":
+                marker = self.queue_store.base_dir / "failed" / ("report-" + processing_path.name)
+                self.queue_store.write_package(marker, {
+                    "report_only": True, "state": "failed", "job_id": payload["job_id"],
+                    "session_id": payload.get("session_id", ""), "errors": [str(exc)],
+                    "final_output_path": payload.get("final_output_path", ""),
+                    "write_result": {"status": f"report update failed: {exc}"},
+                })
+        final_path = self.queue_store.move_package(processing_path, target)
+        self._emit_progress(
+            event="package_finished", queue_from="pending", queue_to=target,
+            package_path=str(final_path), job_id=str(payload.get("job_id", "") or ""),
+            state=final_state,
+            write_status=str((payload.get("write_result", {}) or {}).get("status", "") or ""),
+            candidate_source=str((payload.get("resolved_tags", {}) or {}).get("source", "") or ""),
+            final_output_path=str(payload.get("final_output_path", "") or ""),
+        )
+        logger.info("Processed tagging package: %s", final_path)
+        return final_path
+
+    def _retry_report(self, processing_path: Path, marker: dict[str, Any]) -> Path:
+        original = self.queue_store.base_dir / "done" / processing_path.name.removeprefix("report-")
+        try:
+            payload = self.queue_store.read_package(original)
+            if payload["job_id"] != marker["job_id"]:
+                raise ValueError("Report retry does not match the completed package")
+            self.results_report.update_from_package(payload)
+        except Exception as exc:
+            logger.warning("Report retry failed: %s", exc)
+            marker["state"] = "failed"
+            marker["errors"] = [str(exc)]
+            self.queue_store.write_package(processing_path, marker)
+            return self.queue_store.move_package(processing_path, "failed")
+        processing_path.unlink()
+        return original
 
     def _apply_title_normalization(self, payload: dict[str, Any]) -> dict[str, Any]:
         source = payload.get("source", {}) or {}
