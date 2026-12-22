@@ -324,6 +324,8 @@ Failed transfers are discarded automatically. If an earlier run left a zero-byte
 
 ## Contributing
 
+See the [contribution guide](CONTRIBUTING.md) for branch names, the local name checker and QA handover steps.
+
 Contributions are welcome. Suggested areas:
 
 - Add more focused tests
