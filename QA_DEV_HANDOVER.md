@@ -1,4 +1,48 @@
-# Developer handover · 2026-12-20
+# Developer handover
+
+## Independent QA · 2026-12-22 · `aec415c`
+
+**Hold release.** Fix the metadata overwrite, lost downloads, uncontrolled requests, report truncation and false media completion first. The live playlist completed through both interfaces. Controlled failure cases still put data at risk. [The smoke log](QA_SMOKE.md) records the environment, commands, measurements and live limitations. This assessment supersedes earlier handovers below.
+
+| Retested ID | Status | Decision |
+|---|---|---|
+| QA-1 | Partially resolved | Current packages guard URL and bytes, including edits and replacements. Reopen the legacy write path under QA-18 and false completion under QA-28. |
+| QA-9 | Partially resolved | Normal web reports and job-specific filenames work. Repeated entries lose a row under QA-25. The CLI has a separate collision under QA-27. |
+| QA-10 | Partially resolved | Explicit metadata writes, job isolation and prepare-only work. See QA-22 through QA-24 for interrupted processing. Successful live enrichment remains blocked by MusicBrainz HTTP 503. |
+| QA-14 | Partially resolved | Original ordering and concurrent writer tests pass. Report durability and replay still fail under QA-21 and QA-22. |
+| QA-16 | Verified | Job Detail matches the actual folder, including after reload and restart. Date prefixes, Unicode, sanitization and partial results passed. |
+| Transfer recovery | Partially resolved | Standard 403 and empty responses follow the intended limit. See QA-19, QA-20, QA-26 and QA-28. No natural YouTube 403 occurred. |
+| QA-7, QA-8, QA-12, QA-13 | Verified | Existing regression assertions still pass. |
+
+### High priority · release blockers
+
+Each test name below belongs to [tests.qa_recovery.Recovery](tests/qa_recovery.py) unless another suite is specified. New IDs identify newly demonstrated failures at this revision. Their original introduction was not bisected.
+
+| ID | Reproduction and impact | Developer acceptance check |
+|---|---|---|
+| QA-18 | `test_legacy_package_does_not_change_replacement`. Remove the digest and identity record to represent an old pending package. Replace the MP3 and process the queue. The [worker](source/autotagging/runtime_tagging/worker.py#L344) changed Curated / Mine to Studio / Song. The CLI can launch a shared worker. | Require verified binding before automatic writes. Route unverified historical jobs to review. Preserve all bytes on mismatch or missing evidence. Keep job-specific web processing isolated. |
+| QA-19 | `test_late_empty_cleanup_preserves_winner`. Pause one [cleanup](source/application/download_orchestrator.py#L240) after it sees zero bytes. A second download publishes a valid MP3. Resume cleanup and fail its transfer. The earlier success and package point to a deleted file. | Serialize cleanup and publication for each destination across processes. Test both contenders starting from the same empty path and one failing. The winner must remain decodable with its original bytes. |
+| QA-20 | [tests.qa_retry_http](tests/qa_retry_http.py), case `no progress`. A positive Content-Length followed by immediate EOF produced eight empty GETs on one URL. The fixture forced GET nine to return 403. The application only then refreshed the URL. | Bound consecutive reads without data in the [transfer path](source/domain/stream_downloader.py). In pytubefix 11.4.0, `request.stream` can repeat while the byte offset stays fixed even with `max_retries=0`. Verify bounded requests, shared retry budget and continuation without relying on the fixture cutoff. |
+| QA-21 | `test_mid_write_error_preserves_previous_report`. Inject a write error after [the report editor](source/autotagging/runtime_tagging/results_report.py#L93) truncates an existing CSV. The previous report becomes zero bytes. | Lock a stable path across read, merge and replace. Fully write a sibling temporary file and atomically replace only on success. Preserve the previous report on failure and rerun the process stress test. |
+| QA-28 | `test_bad_aac_packet_is_not_a_completed_download`. Damage one AAC packet inside a valid M4A. Both fresh stream copy and reuse return CLI 0 and web completed, with a pending package in prepare-only mode. FFmpeg fails full decode in all four cases. [Verification](source/infrastructure/media_assembler.py#L139) checks packet counts and duration. | Reject undecodable output before reporting success or queuing tags. Preserve a damaged pre-existing file, discard failed staged media and check the cost of full validation on long recordings. |
+
+### Medium priority · recovery and report accuracy
+
+| ID | Reproduction and action |
+|---|---|
+| QA-22 | `test_report_failure_after_tag_write` and `test_explicit_report_replay_after_permissions_restored`. Make a saved CSV read-only while tagging. The [worker](source/autotagging/runtime_tagging/worker.py#L133) writes media and moves the package to done. A second move from processing raises FileNotFoundError, masking the report error. Retain the successful tag state and retry the CSV update separately. Replaying the done payload after restoring access repairs the row. |
+| QA-23 | `test_worker_losing_claim_continues`. Let the web consumer claim the first pending package after standalone enumeration. The [standalone claim](source/autotagging/runtime_tagging/worker.py#L101) raises FileNotFoundError and strands the next item. Treat a lost claim as a reason to continue. Test both directions. The web consumer already tolerates this race. |
+| QA-24 | [tests.qa_web_shutdown.Shutdown.test_restart_after_tag_claim](tests/qa_web_shutdown.py). Stop Uvicorn after the first claim. On restart a completed download still has one processing and one pending package. [The daemon thread](source/application/download_job_service.py#L147) exits with the server. Persist outstanding job-specific tag work, resume safely and expose unfinished tagging. This differs from QA-15, which concerns downloads left running in history. |
+| QA-25 | `test_repeat_playlist_item_retains_both_results`. Repeat the same URL twice with Autotag off and saving enabled. Two detail entries collapse to one CSV row under [the fallback key](source/autotagging/runtime_tagging/results_report.py#L211). Give each occurrence a stable identifier and keep worker updates idempotent. |
+| QA-27 | `test_cli_same_second_playlist_reports`. Pin the clock and run two playlists with the same title and destination but different items. [CLI naming](source/cli/cli_command.py#L420) puts both in one file. Use a unique invocation identifier and keep the path stable for associated workers. |
+
+**QA-26 · Low · policy decision.** The loopback `404` case assumes a permanent stream 404 should fail immediately. pytubefix 11.4.0 swallows it in `Stream.download`, leaving an empty file. Three attempts cost ten extra seconds. Decide whether refreshing an expired stream URL justifies this bounded retry. Metadata-level unavailable videos and HTTP 400 already fail immediately.
+
+**Repeated video transfer cost.** Two audio 403s caused three complete video transfers. Consider reusing an already verified video in item-local staging if the refreshed selection still matches. Preserve the shared three-attempt cap and discard staged data on failure.
+
+**Existing open findings reproduced.** QA-2, QA-3, QA-4 and QA-6 concern stream selection. QA-5 blocks a newer valid URL after slow inspection. QA-11 stops healthy queue work on malformed history. QA-15 leaves interrupted jobs running and QA-17 omits FFprobe from health checks. See the [baseline](QA_SMOKE.md) for observed values. Native Windows findings remain in [QA_WINDOWS.md](QA_WINDOWS.md).
+
+### Earlier handovers
 
 ## Transfer recovery · 2026-12-22 · task/download-retries
 

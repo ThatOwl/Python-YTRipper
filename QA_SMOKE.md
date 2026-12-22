@@ -1,5 +1,107 @@
 # Smoke test log
 
+## Independent QA · 2026-12-22 · web tagging and retries
+
+**Hold release.** [The current developer handover](QA_DEV_HANDOVER.md) lists fixes and reproduction methods for QA-18 through QA-28. QA-1, QA-9, QA-10 and QA-14 are partially resolved. QA-16 is verified. Ordinary retries passed, with exceptions for no-progress transfers, cleanup races, damaged packets and a stream 404 policy question.
+
+Tested `task/download-retries` at `aec415cac2afa0ff0bdd0f799d02a827563a87d5`, including `2990dbd` and `3c1c65b`. QA branch `qa/web-tagging-and-retries` uses that exact base. Ran from disposable archives with isolated HOME, settings, queues, web stores, download roots and generated media. Only QA tests and documentation changed. No OAuth, credentials or token changes.
+
+**Environment.** Debian 13 Linux x86_64, Python 3.13.5, FFmpeg and FFprobe 7.1.6-0+deb13u1, ffmpeg-python 0.2.0, pytubefix 11.4.0, pytube 16.2.1, requests 2.34.2, urllib3 2.8.1, mutagen 1.48.1, musicbrainzngs 0.7.1, FastAPI 0.168.4, Starlette 1.11.2, Uvicorn 0.58.0, httpx 0.29.0, Pydantic 2.14.4, Playwright 1.66.1 and Chromium headless shell 161.0.8219.4 (build 1260). No native Windows run. PowerShell was unavailable. [Windows QA](QA_WINDOWS.md) is unchanged.
+
+### Baseline and reproduction
+
+Use a disposable checkout with its own activated virtual environment. Run each command in its own Python process because discovery installs media stubs. The last three suites are new opt-in probes. The HTTP and shutdown suites bind ephemeral loopback ports. Run the permissions test as a non-root POSIX user.
+
+```bash
+python -m unittest discover -s tests -t . -p 'test*.py' -v
+python -m unittest tests.main_io_test -v
+python -m unittest tests.qa_smoke -v
+python -m unittest tests.qa_workflows -v
+python -m unittest tests.qa_browser -v
+python -m unittest tests.qa_recovery -v
+python -m unittest tests.qa_retry_http -v
+python -m unittest tests.qa_web_shutdown -v
+```
+
+| Suite | Observed | Interpretation |
+|---|---|---|
+| Discovery | 156 run, 145 passed, 11 PowerShell skips | Matches developer baseline. |
+| CLI subprocess | 5/5 passed | Existing exit-code probes passed. |
+| Smoke | 5/9 passed | QA-2 selects 1080p with a 480p maximum and 360p available, assuming a hard ceiling. QA-3 parses 30 as 60. QA-4 selects 24 instead of 30 at exact resolution. QA-6 chooses progressive over adaptive at equal resolution. |
+| Workflows | 22/25 passed | QA-11 raises JSONDecodeError on malformed history. QA-15 leaves an interrupted download running. QA-17 reports healthy without FFprobe. QA-7, QA-8, QA-12 and QA-13 still pass. |
+| Chromium | 0/1 passed | QA-5 reproduced. A late inspection left Start disabled for a newer valid URL. Normal live navigation worked. |
+| [Recovery and reports](tests/qa_recovery.py) | 13/21 methods passed | Six failing methods produced nine assertion failures, including four AAC subcases. Two worker methods raised FileNotFoundError. QA-18, QA-19, QA-21, QA-22, QA-23, QA-25, QA-27 and QA-28. |
+| [HTTP origin](tests/qa_retry_http.py) | 13/15 subcases passed in 117.939 s | One test method. QA-20 and QA-26 exceeded the expected request or attempt count. |
+| [Server restart](tests/qa_web_shutdown.py) | 0/1 passed | QA-24 left two packages unfinished. Forced stale recovery and manual processing succeeded. |
+
+### Live YouTube and Chromium
+
+Used [the six-track UAF playlist](https://www.youtube.com/playlist?list=PLK-wX9rC-lPPgFaXPQuyVX-WfW8EWHA_3). In each new download root create `UAF ost (starsector mod)/` with an empty `neutral market starsector UAF mod ost.mp3` and an empty `friendly market  starsector UAF mod ost.m4a` (two spaces after market). The exact MP3 should recover. The unrelated M4A should stay empty. Select audio only, MP3, 48 kbps, no date prefix, Autotag and Save results. Start the web server without a separate worker. Use a second clean checkout for the independent queue.
+
+```bash
+URL='https://www.youtube.com/playlist?list=PLK-wX9rC-lPPgFaXPQuyVX-WfW8EWHA_3'
+YTRIPPER_WEB_UPDATE=0 YTRIPPER_WEB_OPEN_BROWSER=0 YTRIPPER_WEB_PORT=18669 ./start_web_ui.sh
+# Use the browser at 127.0.0.1:18669, then run the CLI from the same checkout.
+./start_w_args.sh "$URL" -o web-mix -nd true -a true -a3 true -au 48k -sr true -at true
+./start_w_args.sh https://youtu.be/aqz-KE-bpKQ -o real-video -r 144p -hf false -au 48k -at false
+```
+
+| Run and reason | Evidence |
+|---|---|
+| Fresh Chromium job `42791667` for actual empty-target recovery | Invalid input blocked. Inspection found six items. Download completed 6/6. The MP3 was replaced, M4A stayed empty, and Job Detail showed the actual playlist directory and CSV. Reload and a fresh server retained the job. |
+| CLI on the same files and queue, then restarted Chromium job `a7de89f2` for verified reuse | CLI exited 0 and skipped all six verified outputs. Browser completed 6/6 again. All original SHA-256 values matched. Three separate CSVs in the download root held six unique package IDs each. URLs and paths matched web items. Paths, digests and tag states matched all 18 done packages. |
+| Independent CLI queue pointed at the same absolute web download root to remove source evidence | Exit 1. All six files preserved byte-for-byte, six download_failed rows, no tagging IDs. |
+| Fresh CLI destination `first-cli` with both empty seeds for independent first transfer | Exit 0, 6/6 downloaded, six distinct report rows and six matching done packages. Exact MP3 recovered. Unrelated M4A remained zero bytes. |
+| Separate live audio and video transfer | Exit 0. H.264 256×144 at 30 fps, 634.567 s and AAC 634.694 s merged into one MP4. |
+
+All six web MP3s (64.18–70.45 s), six fresh CLI MP3s and the video passed full `ffmpeg -v error -xerror -i FILE -map 0 -f null -` decoding. No leftover playlist staging directories. **Live enrichment blocked.** All 24 processed packages recorded skipped tags with MusicBrainz HTTP 503. Actual metadata writes were verified separately with explicit fixtures. No genuine YouTube 403 was observed. Retry timing below comes exclusively from a controlled HTTP origin.
+
+### Controlled transfers and file integrity
+
+[The loopback suite](tests/qa_retry_http.py) runs an HTTP server, installed pytubefix Stream.download, real waits, staging, FFmpeg and FFprobe. Synthetic video objects expose fresh attempt-specific URLs and two-second AAC/H.264 tracks. The fixture uses `L.P. Rhythm - Versatile (tiktok version, slowed+low honour/mog sound)`. The slash was removed in the MP4 name. Each case seeds an exact empty output and a separate empty M4A. Expect at most three item attempts, a five-second pause after transient failure, no partial output or package on failure and exactly one playable result plus one prepared package on success.
+
+| Origin responses in order | Item attempts | Measured seconds between attempt starts | Result |
+|---|---:|---|---|
+| 403 then success | 2 | 5.007 | Passed |
+| Two 403s then success | 3 | 5.002, 5.002 | Passed |
+| Three 403s | 3 | 5.002, 5.002 | Failed once as expected |
+| Zero-length then success | 2 | 5.003 | Passed |
+| Zero-length, 403, success | 3 | 5.002, 5.002 | Passed |
+| No headers before timeout, then success | 2 | 10.006 | Five-second socket timeout and five-second pause |
+| Disconnect before headers then success | 2 | 5.001 | Passed |
+| 500 followed by 503, then success | 3 | 5.002, 5.002 | Passed |
+| 502 followed by 504, then success | 3 | 5.002, 5.002 | Passed |
+| Partial nonzero body, 503 on range resume, then success | 2 | 5.003 | Three GETs on the first URL. Staged partial removed. |
+| HTTP 400 | 1 | None | Failed immediately |
+| Persistent stream 404 | 3 | 5.002, 5.002 | QA-26. Library returned empty output. Assumed permanent in this test. |
+| Video succeeds, audio 403 twice, third pair succeeds | 3 | 5.003, 5.003 | Three video payloads and three audio attempts. Two full video retransfers cost bandwidth. |
+| Video 403, video succeeds but audio 503, video 403 | 3 | 5.001, 5.004 | Shared budget exhausted. No published file or package. |
+| Positive Content-Length, EOF without data | 2 with fixture cutoff | 5.007 | QA-20. Eight no-progress GETs in attempt one. The server forced a 403 on GET nine to bound the experiment. Attempt two succeeded. |
+
+Every ordinary 403 caused one GET. Successful streams used a data request and a length probe. No extra library 403 retries occurred with `max_retries=0`. The no-progress loop can remain on the same URL while the downloaded offset stays fixed. The test stopped it deliberately, so its natural duration is unknown. All 15 cases met output, queue, staging cleanup and decoding checks before the two count assertions failed.
+
+| Additional controlled scenario and expectation | Observed |
+|---|---|
+| Exercise 11 transfer plans through both CommandCLI.run and the default web job service. Replace transport and capture application sleep calls to check final status and playlist continuation. | One row per distinct input. Success returned 0 or completed. Permission errors and 400 failed immediately. Three 403s followed by a playable second item gave CLI 1 and web partial. Only playable outputs queued. Invalid URL and unavailable metadata failed without transfer retry. Standalone single-video runs produced no playlist CSV. |
+| Recover exact empty MP3, M4A, MP4, WebM, raw audio and raw video plus separate audio while preserving adjacent files. | All decoded. Unrelated files, symlinks, broken symlinks, hard links and nonempty junk survived. A structured M4A with one damaged AAC packet passed the application checks and failed decoding in both interfaces on reuse and fresh transfer (QA-28). |
+| Two simultaneous downloads to one name should preserve the winner. | Normal publication produced one valid file and one package. Pausing an empty-file check until the winner had published allowed the late cleanup to delete it (QA-19). |
+
+### Controlled tagging, reports and web jobs
+
+Generated audio and explicit artist/title metadata avoid any dependency on a successful MusicBrainz response. Read tags with Mutagen and compare file bytes, queue states, job details and parsed CSV rows.
+
+| Scenario and expectation | Observed |
+|---|---|
+| Same-name unrelated MP3s of one and twelve seconds for a one-second request. Change the source URL, remove or damage identity JSON, supply an outdated record or use a different queue. | Existing files stayed byte-identical. Unverified automatic reuse failed. Same-source reuse after an actual tag write succeeded without transfer. A later manual title edit blocked automatic reuse and was preserved. |
+| Replace the file between queueing and worker execution. Compare current and legacy packages. | Current digest rejected the replacement. Removing the digest and identity record to simulate an older package resulted in an actual overwrite (QA-18). Disabled Autotag and prepare-only did not write metadata. |
+| Successful, partial and all-failed web playlists with Save results on and off. Check isolation, output paths and job details. | Normal results matched each item, including all three failed rows. Autotag forces Save results per existing tests. With both off, no report. A repeated URL with Autotag off lost one row (QA-25). Prepare-only left a pending package. Unrelated older work remained untouched. |
+| Four simultaneous web jobs sharing a Unicode title and output root. Compare filenames, actual tags, rows and Job Detail. | Four unique reports, correct URLs, paths and written titles. Date prefix produced `YYYY_MM_Música 東京  Live/Á0.mp3` and equivalent files. No-date and partial cases matched their folders. Two same-second CLI playlists with different tracks shared a single report (QA-27). |
+| Worker-first and downloader-first, then 120 updates to 60 IDs with four threads and again with four processes. | Both orders retained written fields. Both stress runs finished with 60 unique correctly associated rows. No final truncation or duplicates under normal writes. |
+| Deny initial report access, fail a rewrite after truncation, then make an existing report read-only during tagging. | Initial failure preserved old bytes and failed the job. A simulated disk write failure erased the old CSV (QA-21). After tagging, the worker lost the report update and raised FileNotFoundError (QA-22). Restoring permissions and replaying the done payload via update_from_package restored the written state. |
+| Interleave standalone and web claims in both directions. Stop a real local Uvicorn process during the first tag write and start a fresh process against the same stores. | Web tolerated a lost claim. Standalone stopped before the next package (QA-23). Before shutdown and three seconds after restart, the completed job had one processing, one pending and zero done (QA-24). With both servers stopped, simulating stale age via recover_stale_processing(max_age_seconds=0) and running the worker completed both CSV updates. This forced-age step is for isolated QA only. |
+
+## Earlier results
+
 ## Transfer recovery · 2026-12-22 · task/download-retries
 
 The old exact-target zero-byte conflict in the playlist retest below is now recoverable. The prior branch failed before transfer on an empty MP4 and stopped on the first HTTP 403. The new behavior applies to each item in CLI and web downloads. No authentication changes.
