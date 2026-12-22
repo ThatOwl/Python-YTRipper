@@ -70,6 +70,70 @@ class WorkflowChecks(unittest.TestCase):
                 path.write_text("param: -a true\n" + "\n".join(urls), encoding="utf-8")
                 self.assertEqual(OSInteractions.load_batch_urls(path), (urls, "-a true"))
 
+    def test_quoted_batch_with_and_without_params(self):
+        path = self.root / "batch.csv"
+        urls = ["https://youtu.be/BaW_jenozKc", "https://youtu.be/aqz-KE-bpKQ"]
+        for params in ("", '-o "Music, New"'):
+            with path.open("w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle, quoting=csv.QUOTE_ALL)
+                if params:
+                    writer.writerow(["params: " + params])
+                for url in urls:
+                    writer.writerow([url, "artist, title"])
+            self.assertEqual(OSInteractions.load_batch_urls(path), (urls, params))
+
+    def test_partial_playlist_retry_and_verified_duplicate(self):
+        folder = self.root / "Mix"
+        folder.mkdir()
+        fragment = folder / "Example.m4a"
+        fragment.touch()
+        missing = clip(title="Missing")
+        missing.watch_url = "https://youtu.be/BaW_jenozKc"
+        item = self.track()
+        self.fetcher.get_playlist_obj.return_value = SimpleNamespace(title="Mix", videos=[missing, item])
+        results = self.download.download_playlist("https://youtube.com/playlist?list=PLdemo", self.root, self.opts)
+        self.assertEqual([r.success for r in results], [False, True])
+        report = self.root / "results.csv"
+        OSInteractions.save_download_results(results, self.root, report_path=report)
+        with report.open(encoding="utf-8") as handle:
+            self.assertCountEqual([row["download_status"] for row in csv.DictReader(handle)],
+                                  ["download_failed", "downloaded"])
+        self.assertEqual(len(self.queue.list_state_files("pending")), 1)
+        self.assertEqual(fragment.read_bytes(), b"")
+        output = folder / "Example.mp3"
+        subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"], check=True)
+        duplicate = self.download.download_single(self.opts, folder, video_obj=clip())
+        self.assertTrue(duplicate.success, duplicate.errors)
+        self.assertEqual(duplicate.output_path, output)
+        self.assertEqual(len(self.queue.list_state_files("pending")), 2)
+
+    def test_raw_audio_is_verified_and_never_replaces_existing_file(self):
+        self.opts.donotconvert = True
+        source = self.tone("tone.m4a")
+        stream = audio(96)
+
+        def transfer(output_path, **kwargs):
+            destination = Path(output_path) / "Example.m4a"
+            return shutil.copyfile(source, destination)
+
+        stream.download = Mock(side_effect=transfer)
+        item = clip(stream)
+        result = self.download.download_single(self.opts, self.root, video_obj=item)
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(result.output_path.read_bytes(), source.read_bytes())
+        result.output_path.write_bytes(b"keep")
+        retry = self.download.download_single(self.opts, self.root, video_obj=item)
+        self.assertFalse(retry.success)
+        self.assertEqual(result.output_path.read_bytes(), b"keep")
+
+    def test_invalid_exact_target_is_preserved(self):
+        path = self.root / "Example.mp3"
+        path.write_bytes(b"unrelated data")
+        result = self.download.download_single(self.opts, self.root, video_obj=self.track())
+        self.assertFalse(result.success)
+        self.assertEqual(path.read_bytes(), b"unrelated data")
+        self.assertFalse(self.queue.list_state_files("pending"))
+
     def test_video_request_leaves_existing_audio_alone(self):
         old = self.tone("Example.mp3")
         before = old.read_bytes()

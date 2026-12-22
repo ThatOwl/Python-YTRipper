@@ -1,6 +1,10 @@
 # Developer handover · 2026-12-20
 
-## Start here
+## Developer update · 2026-12-22
+
+On `task/qa-media-and-csv`, QA-1, QA-7, QA-8, QA-12 and QA-13 are fixed in offline tests and ready for QA retest. See [the updated smoke log](QA_SMOKE.md) for coverage and outstanding live checks. Next priorities are web playlist reporting, automatic tagging and report ordering (QA-9, QA-10, QA-14, QA-16). Windows work remains separate.
+
+## Original handover
 
 The branch `qa/web-gui-and-windows` collects both QA passes and the Windows audit. It starts at `0860de3` on `task/windows-one-click`.
 

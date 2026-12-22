@@ -1,3 +1,5 @@
+import json
+import subprocess
 from pathlib import Path
 
 from utility.logger import get_logger
@@ -133,6 +135,39 @@ class MediaAssembler:
         if audio_only:
             return self._resolve_audio_profile(options, audio, preferred_format)
         return self._resolve_video_profile(options, audio, video, preferred_format)
+
+    @staticmethod
+    def verify_output(path: Path, *, audio_only: bool, raw: bool, duration: int | None) -> None:
+        """Check the container and actual media streams, excluding embedded covers."""
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing or empty media: {path}")
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-count_packets", "-show_entries",
+             "format=format_name,duration:stream=codec_type,codec_name,nb_read_packets:stream_disposition=attached_pic",
+             "-of", "json", str(path.resolve())],
+            capture_output=True, text=True, check=True,
+        )
+        info = json.loads(result.stdout)
+        streams = {stream["codec_type"]: stream["codec_name"] for stream in info["streams"]
+                   if not stream.get("disposition", {}).get("attached_pic")
+                   and int(stream.get("nb_read_packets", 0)) > 0}
+        fmt = info["format"]
+        if result.stderr or (duration and float(fmt.get("duration", 0)) < duration - 2):
+            raise ValueError(f"Incomplete media: {path}")
+        if audio_only:
+            valid = "audio" in streams and "video" not in streams
+        else:
+            valid = "video" in streams and (raw or "audio" in streams)
+        if not raw:
+            container, codecs = {
+                ".mp3": ("mp3", {"mp3"}),
+                ".m4a": ("m4a", {"aac"}),
+                ".mp4": ("mp4", {"aac"}),
+                ".webm": ("webm", {"opus", "vorbis"}),
+            }[path.suffix.lower()]
+            valid = valid and container in fmt["format_name"].split(",") and streams.get("audio") in codecs
+        if not valid:
+            raise ValueError(f"Incompatible media: {path}")
 
     def expected_extension(self, options: DownloadOptions) -> str:
         """Lightweight extension prediction for skip-existing checks before streams are selected."""

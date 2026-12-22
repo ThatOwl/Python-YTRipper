@@ -1,4 +1,5 @@
 import argparse
+import csv
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -295,7 +296,7 @@ class TaggingStandaloneService:
         *,
         csv_path: str,
         overwrite_mode: str = "missing",
-    ) -> str:
+    ) -> tuple[str, int]:
         summary = self.local_directory_tagger.apply_csv_with_overwrite_mode(
             csv_path,
             overwrite_mode=overwrite_mode,
@@ -306,7 +307,7 @@ class TaggingStandaloneService:
             f"rows_written={summary['rows_written']}\n"
             f"rows_skipped={summary['rows_skipped']}\n"
             f"rows_errored={summary['rows_errored']}\n"
-        )
+        ), summary["rows_errored"]
 
 
 class TaggingStandaloneCLI:
@@ -654,14 +655,16 @@ class TaggingStandaloneCLI:
             return 0
 
         if args.command == "apply-csv":
-            print(
-                service.apply_local_csv(
+            try:
+                report, errors = service.apply_local_csv(
                     csv_path=args.csv,
                     overwrite_mode=args.overwrite_mode,
-                ),
-                end="",
-            )
-            return 0
+                )
+            except (OSError, ValueError, csv.Error) as exc:
+                print(f"Cannot apply CSV: {exc}", file=sys.stderr)
+                return 1
+            print(report, end="")
+            return int(errors > 0)
 
         return service.run_worker(
             poll_interval=args.poll_interval,

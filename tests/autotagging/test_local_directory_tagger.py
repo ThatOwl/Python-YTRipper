@@ -16,6 +16,22 @@ from autotagging.standalone.local_directory import LocalDirectoryTagger
 
 
 class TestLocalDirectoryTagger(unittest.TestCase):
+    def test_rejects_incompatible_or_malformed_report_before_any_edit(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            report = Path(tmpdir) / "report.csv"
+            tool = LocalDirectoryTagger()
+            tool._apply_row = Mock()
+            for data in (
+                b"video_url,download_status\nexample,downloaded\n",
+                b"path,apply_mode,title_to_write\na.mp3,write,A\nb.mp3,write\n",
+                b"path,apply_mode,title_to_write,extra\na.mp3,write,A,keep\n",
+            ):
+                report.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    tool.apply_csv(report)
+                self.assertEqual(report.read_bytes(), data)
+                tool._apply_row.assert_not_called()
+
     def test_scan_directory_untagged_scope_skips_partially_tagged_files(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir) / "Rammstein"

@@ -103,6 +103,8 @@ class LocalDirectoryTagger:
             if not path.is_file() or path.suffix.lower() not in SUPPORTED_AUDIO_EXTENSIONS:
                 continue
             counts["files_seen"] += 1
+            if path.stat().st_size == 0:
+                continue
             current_tags = self._read_current_tags(path)
             if not self._should_include_in_scan(current_tags, scan_scope=scan_scope, include_tagged=include_tagged):
                 counts["already_tagged_skipped"] += 1
@@ -255,9 +257,9 @@ class LocalDirectoryTagger:
             return updated
 
         target_path = Path(updated.get("path", "")).expanduser()
-        if not target_path.is_file():
+        if not target_path.is_file() or not target_path.stat().st_size:
             updated["write_status"] = "error"
-            updated["write_details"] = "source_not_found"
+            updated["write_details"] = "empty_source" if target_path.is_file() else "source_not_found"
             counts["rows_errored"] += 1
             return updated
 
@@ -702,10 +704,19 @@ class LocalDirectoryTagger:
 
     @staticmethod
     def _read_rows(csv_path: Path) -> list[dict[str, str]]:
-        with open(csv_path, "r", encoding="utf-8", newline="") as handle:
-            reader = csv.DictReader(handle)
+        with open(csv_path, "r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle, strict=True)
+            fields = reader.fieldnames or []
+            names = set(fields)
+            if (len(names) != len(fields) or names.difference(DEFAULT_SCAN_FIELDS)
+                    or not {"path", "apply_mode"} <= names
+                    or not names.intersection({"artist_to_write", "title_to_write", "album_to_write"})):
+                raise ValueError("Expected a scan-dir suggestion CSV")
+            # Validate the entire report before applying even the first edit.
             rows = []
             for row in reader:
+                if None in row or None in row.values() or not row["path"].strip():
+                    raise ValueError(f"Invalid suggestion row at line {reader.line_num}")
                 rows.append({field: str(row.get(field, "") or "") for field in DEFAULT_SCAN_FIELDS})
             return rows
 

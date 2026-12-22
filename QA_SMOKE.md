@@ -1,5 +1,22 @@
 # Smoke test log
 
+## Developer retest · 2026-12-22 · task/qa-media-and-csv
+
+Reproduced QA-1, QA-7, QA-8, QA-12 and QA-13 before editing. All five now pass their offline regression probes. Historical observations below describe earlier revisions.
+
+| Finding | Current behavior and coverage |
+|---|---|
+| QA-1 | Transfers and assembly use a private temporary directory. FFprobe checks packets, media types, container and codecs for converted profiles, and checks for short output when source duration is known. Exact compatible duplicates still prepare tags. Conflicting targets fail safely. Raw mode preserves separate streams and refuses collisions. |
+| QA-7 | Incompatible headers, unknown or duplicate columns and malformed rows are rejected before edits. The wrong report remained byte-identical. Unicode, missing-only and explicit overwrite tests passed. |
+| QA-8 | TXT and CSV loaded the same URLs. Quoted CSV input with and without parameters passed, including a comma in the output directory. |
+| QA-12, QA-13 | Empty files are skipped during scanning and rejected at write time. Missing media produced a row error and nonzero CLI exit. |
+
+A controlled two-item playlist retry left the empty M4A intact, produced an MP3 that decoded fully, saved one failure and one success, and queued only the success. A subsequent verified duplicate queued tagging again. Media checks cannot distinguish unrelated recordings with identical names and compatible media properties. FFprobe is now required on PATH.
+
+Discovery ran 152 tests with 141 passes and 11 PowerShell skips. All 5 CLI subprocess tests passed. Smoke passed 5/9 and workflows passed 11/17. Remaining failures cover QA-2, QA-3, QA-4, QA-6, QA-9 through QA-11 and QA-14 through QA-16. QA-5 was not rerun. Live six-track retry, mixed live CLI batch, browser status and Windows checks remain for QA.
+
+## Original baseline
+
 Tested 2026-12-20 on `feature/web-gui-v1-foundation`. Started at `90e87b0` with local Web UI documentation edits. The branch advanced to `a1efafa` during the run. The follow-up included the working-tree installer, launcher and installer test changes. I compared the tested source, launchers, microtools and tests to the workspace at the end. No application changes were needed for the probes.
 
 **Release recommendation — address QA-1 and QA-7 first.** Both can overwrite existing user data. The ordinary suite passed 148/148, plus 5 CLI subprocess tests. The first 10 targeted probes passed 4 and reproduced QA-1 through QA-6.

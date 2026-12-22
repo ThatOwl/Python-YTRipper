@@ -1,3 +1,4 @@
+import csv
 import os
 import re
 import logging
@@ -104,20 +105,19 @@ class OSInteractions:
         params = ""
         
         try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                reader = csv.reader(f)
-                rows = list(reader)
+            with open(file_path, 'r', encoding='utf-8-sig', newline='') as f:
+                rows = [row for row in csv.reader(f) if row and any(cell.strip() for cell in row)]
             
             if not rows:
                 return [], ""
             
             # Check if first line contains params
-            first_row = rows[0][0].lower() if rows[0] else ""
+            first_row = rows[0][0].strip().lower() if rows[0] else ""
             if first_row.startswith("param:") or first_row.startswith("params:"):
                 params = rows[0][0].split(":", 1)[1].strip()
                 rows = rows[1:]
             
-            urls = [row[url_column].strip() for row in rows if len(row) > url_column]
+            urls = [row[url_column].strip() for row in rows if len(row) > url_column and row[url_column].strip()]
             return urls, params
         except Exception as e:
             raise IOError(f"Error reading CSV file {file_path}: {e}")

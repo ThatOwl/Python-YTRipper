@@ -38,7 +38,7 @@ On Windows, follow the [double-click setup guide](README_windows.md) to start wi
 Prerequisites:
 
 - Python 3.10+
-- `ffmpeg` installed and available on `PATH`
+- `ffmpeg` and `ffprobe` installed and available on `PATH`
 - usage of `venv`
 
 Install system packages:

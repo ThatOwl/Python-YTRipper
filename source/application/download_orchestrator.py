@@ -1,5 +1,7 @@
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from typing import List
+import shutil
 import uuid
 
 import pytubefix as ptf
@@ -156,7 +158,7 @@ class DownloadOrchestrator:
         download_dir: Path,
         output_path: Path,
         options: DownloadOptions,
-    ) -> Path:
+    ) -> Path | tuple[Path, Path | None]:
         video_stream: ptf.Stream = self.stream_selector.select_stream_video(video_obj, options)
         video_path: Path = self.stream_download.download_stream(video_stream, download_dir)
         if not video_path:
@@ -178,7 +180,7 @@ class DownloadOrchestrator:
 
         if options.donotconvert:
             logger.info("Raw mode enabled; keeping downloaded video/audio fragments unchanged.")
-            return video_path
+            return video_path, audio_path
 
         profile = self.media_assembler.resolve_output_profile(
             options,
@@ -226,6 +228,47 @@ class DownloadOrchestrator:
             delete_sources=True,
         )
 
+    @staticmethod
+    def _publish(source: Path, destination: Path) -> None:
+        try:
+            destination.hardlink_to(source)
+        except FileExistsError:
+            raise
+        except OSError:
+            # Removable drives and network shares may lack hard links.
+            with source.open("rb") as src, destination.open("xb") as dest:
+                try:
+                    shutil.copyfileobj(src, dest)
+                    dest.flush()
+                except OSError:
+                    dest.close()
+                    destination.unlink()
+                    raise
+
+    def _stage_download(self, video_obj, target: Path, options: DownloadOptions, duration) -> Path:
+        # Keep stream names and assembler scratch files isolated from existing media.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=target.parent, prefix=".ytripper-") as tmp:
+            stage = Path(tmp)
+            output = stage / target.name
+            download = self._download_single_audio if options.audio_only else self._download_single_video
+            result = download(video_obj, stage, output, options)
+            primary, separate_audio = result if isinstance(result, tuple) else (result, None)
+            self.media_assembler.verify_output(
+                primary, audio_only=options.audio_only, raw=options.donotconvert, duration=duration,
+            )
+            if separate_audio:
+                self.media_assembler.verify_output(separate_audio, audio_only=True, raw=True, duration=duration)
+            destination = target.parent / primary.name
+            self._publish(primary, destination)
+            if separate_audio:
+                try:
+                    self._publish(separate_audio, target.parent / separate_audio.name)
+                except OSError:
+                    destination.unlink()
+                    raise
+            return destination
+
     def download_single(
         self,
         options: DownloadOptions,
@@ -254,42 +297,16 @@ class DownloadOrchestrator:
                 playlist_title=playlist_title or "",
             )
 
-        #TODO could later be specified to look at ext (e.g. downloaded audio-only and video _> mussic video)
-        # Side effect of this being here: _download_single_video can downlaod both streams separat without being blocked by find_existing_file_by_stem()
-        existing_file = self.os_handler.find_existing_file_by_stem(download_dir, base_filename)
-
-        if existing_file is not None:
-            tagging_info = self._prepare_tagging_package(
-                final_path=existing_file,
-                download_dir=download_dir,
-                video_obj=video_obj,
-                options=options,
-                playlist_title=playlist_title,
-                results_report_path=results_report_path,
-            )
-            logger.info("⏭ Skipping (already exists): %s -> %s", video_title, existing_file.name)
-            return DownloadResult( # FIXME
-                success=True,
-                errors=[],
-                video_title=video_title,
-                video_url=video_obj.watch_url,
-                output_path=existing_file,
-                source_author=str(getattr(video_obj, "author", "") or ""),
-                playlist_title=playlist_title or "",
-                tagging_job_id=str((tagging_info or {}).get("job_id", "") or ""),
-                tagging_session_id=str((tagging_info or {}).get("session_id", "") or ""),
-                tagging_sequence_no=int((tagging_info or {}).get("sequence_no", 0) or 0),
-                tagging_state="queue_failed" if options.autotag and tagging_info is None else "",
-                tagging_reason="tagging_package_not_created" if options.autotag and tagging_info is None else "",
-            )
-
-        logger.info("Downloading %s: %s", "soundtrack" if options.audio_only else "video", video_title)
-
         try:
-            if options.audio_only:
-                final_path = self._download_single_audio(video_obj, download_dir, target_file, options)
+            duration = getattr(video_obj, "length", None)
+            if not options.donotconvert and target_file.exists():
+                self.media_assembler.verify_output(
+                    target_file, audio_only=options.audio_only, raw=False, duration=duration,
+                )
+                final_path = target_file
+                logger.info("Skipping verified output: %s", final_path)
             else:
-                final_path = self._download_single_video(video_obj, download_dir, target_file, options)
+                final_path = self._stage_download(video_obj, target_file, options, duration)
 
             tagging_info = self._prepare_tagging_package(
                 final_path=final_path,

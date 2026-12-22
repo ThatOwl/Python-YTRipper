@@ -41,7 +41,7 @@ class StreamDownloadService(object):
             downloaded_path:Path = Path(stream.download
                 (
                 output_path=str(download_dir),
-                skip_existing=True,
+                skip_existing=False,
                 timeout=5,
                 max_retries=3
                 )
