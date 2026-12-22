@@ -73,7 +73,7 @@ class TaggingResultsReport:
                 indexed_rows[key] = row
         return path
 
-    def update_from_package(self, payload: dict[str, Any]) -> Path | None:
+    def update_from_package(self, payload: dict[str, Any], *, replay: bool = False) -> Path | None:
         report_info = dict(payload.get("result_report", {}) or {})
         report_path = report_info.get("report_path")
         if not report_path:
@@ -81,6 +81,13 @@ class TaggingResultsReport:
 
         path = Path(str(report_path))
         with self._edit_rows(path) as indexed_rows:
+            if replay:
+                # A path and even a valid header can belong to a different run.
+                existing = indexed_rows.get(payload.get("job_id"))
+                if (not existing or not existing["job_id"]
+                        or existing["video_url"] != payload["source"]["url"]
+                        or existing["final_output_path"] != payload["final_output_path"]):
+                    raise ValueError("Report no longer contains the original download job")
             matched_key = self._find_existing_key(payload, indexed_rows)
             row = self._row_from_package(payload, indexed_rows, matched_key)
             if matched_key and matched_key != self._row_key(row):
@@ -94,16 +101,22 @@ class TaggingResultsReport:
         path.parent.mkdir(parents=True, exist_ok=True)
         with publication_lock(path):
             rows = []
-            mode = None
+            original = None
             if path.is_symlink():
                 raise ValueError(f"Refusing to replace report link: {path}")
             if path.exists():
                 # Check write access to the original too. A writable parent
                 # alone must not permit replacing a read-only report.
                 with path.open("a+", newline="", encoding="utf-8") as handle:
-                    mode = stat.S_IMODE(os.fstat(handle.fileno()).st_mode)
+                    original = os.fstat(handle.fileno())
                     handle.seek(0)
-                    rows = [self._normalize_row(row) for row in csv.DictReader(handle, strict=True)]
+                    reader = csv.DictReader(handle, strict=True)
+                    if reader.fieldnames != RESULT_REPORT_FIELDS:
+                        raise ValueError(f"Unrecognized results report: {path}")
+                    for row in reader:
+                        if None in row or None in row.values():
+                            raise ValueError(f"Malformed results row at line {reader.line_num}")
+                        rows.append(row)
             indexed = dict(self._index_occurrences(rows))
             yield indexed
             temp = NamedTemporaryFile(
@@ -115,8 +128,14 @@ class TaggingResultsReport:
                     self._write_rows(temp, indexed.values())
                     temp.flush()
                     os.fsync(temp.fileno())
-                if mode is not None:
-                    staged.chmod(mode)
+                if original is not None:
+                    staged.chmod(stat.S_IMODE(original.st_mode))
+                    current = path.lstat()
+                    if (not os.path.samestat(original, current) or current.st_size != original.st_size
+                            or current.st_mtime_ns != original.st_mtime_ns):
+                        raise ValueError(f"Report changed during update: {path}")
+                elif path.exists() or path.is_symlink():
+                    raise FileExistsError(path)
                 staged.replace(path)
             finally:
                 staged.unlink(missing_ok=True)

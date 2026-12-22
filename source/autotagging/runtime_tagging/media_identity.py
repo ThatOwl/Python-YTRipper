@@ -2,22 +2,39 @@
 
 import hashlib
 import json
+import os
+import stat
+from typing import BinaryIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-def media_digest(path: Path) -> str:
-    if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
-        raise ValueError(f"Expected a single, regular media file: {path}")
+def check_binding(path: Path, handle: BinaryIO) -> None:
+    info = os.fstat(handle.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not os.path.samestat(info, path.lstat()):
+        raise ValueError(f"Media path no longer identifies the verified recording: {path}")
+
+
+def digest_handle(path: Path, handle: BinaryIO) -> str:
+    check_binding(path, handle)
+    handle.seek(0)
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
+    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(chunk)
+    handle.seek(0)
+    check_binding(path, handle)
     return digest.hexdigest()
 
 
+def media_digest(path: Path) -> str:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected a single, regular media file: {path}")
+    with path.open("rb") as handle:
+        return digest_handle(path, handle)
+
+
 def _record_path(queue_dir: Path, path: Path) -> Path:
-    key = hashlib.sha256(str(path.resolve()).encode()).hexdigest()
+    key = hashlib.sha256(str(path.parent.resolve() / path.name).encode()).hexdigest()
     return queue_dir / "media-identity" / f"{key}.json"
 
 

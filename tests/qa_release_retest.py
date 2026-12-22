@@ -100,6 +100,17 @@ class ReleaseRetest(unittest.TestCase):
         self.assertEqual(self.report.read_bytes(), before)
         self.assertEqual(self.status(), "report update failed")
 
+    def test_retry_preserves_other_valid_results_report(self):
+        self.blocked_report()
+        other = self.root / "other.csv"
+        qa.stress_row((other, 7, False))
+        before = other.read_bytes()
+        other.replace(self.report)
+        self.assertNotEqual(self.retry().returncode, 0)
+        self.assertEqual(self.report.read_bytes(), before)
+        self.assertEqual(self.path.read_bytes(), self.written)
+        self.assertEqual(self.status(), "report update failed")
+
     def test_report_retry_after_done_retention(self):
         self.blocked_report()
         # Age only the saved result past the 7-day limit. Its retry marker

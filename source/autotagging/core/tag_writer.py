@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from autotagging.core.candidate_resolver import TagCandidate
 
@@ -21,9 +22,9 @@ class TagWriteResult:
 class TagWriter:
     """Conservative metadata writer for finalized audio files."""
 
-    def write_candidate(self, path: Path | str, candidate: TagCandidate) -> TagWriteResult:
-        audio_path = Path(path)
-        suffix = audio_path.suffix.lower()
+    def write_candidate(self, path: Path | str | BinaryIO, candidate: TagCandidate) -> TagWriteResult:
+        audio_path = Path(path) if isinstance(path, (str, Path)) else path
+        suffix = Path(audio_path.name).suffix.lower()
 
         if suffix not in {".mp3", ".m4a", ".mp4"}:
             return TagWriteResult(False, f"unsupported container: {suffix or '<none>'}", [])
@@ -59,7 +60,7 @@ class TagWriter:
         }
 
     @staticmethod
-    def _write_mp3(path: Path, candidate: TagCandidate, imports: dict) -> list[str]:
+    def _write_mp3(path: Path | BinaryIO, candidate: TagCandidate, imports: dict) -> list[str]:
         ID3 = imports["ID3"]
         ID3NoHeaderError = imports["ID3NoHeaderError"]
         TALB = imports["TALB"]
@@ -85,11 +86,13 @@ class TagWriter:
         if candidate.track:
             tags["TRCK"] = TRCK(encoding=3, text=str(candidate.track))
             wrote_fields.append("track")
+        if not isinstance(path, Path):
+            path.seek(0)
         tags.save(path)
         return wrote_fields
 
     @staticmethod
-    def _write_mp4(path: Path, candidate: TagCandidate, imports: dict) -> list[str]:
+    def _write_mp4(path: Path | BinaryIO, candidate: TagCandidate, imports: dict) -> list[str]:
         MP4 = imports["MP4"]
         audio = MP4(path)
         if audio.tags is None:
@@ -113,5 +116,7 @@ class TagWriter:
             except (TypeError, ValueError):
                 pass
 
-        audio.save()
+        if not isinstance(path, Path):
+            path.seek(0)
+        audio.save(path)
         return wrote_fields

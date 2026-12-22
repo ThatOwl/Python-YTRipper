@@ -474,6 +474,13 @@ class TaggingQueueStore:
 
         deleted: list[Path] = []
         for package_path in to_delete.values():
+            # A report retry reads the saved outcome, never the media. Keep that
+            # outcome through requeue and processing, including for old markers.
+            if state_name == "done" and any(
+                (self.base_dir / state / ("report-" + package_path.name)).exists()
+                for state in ("failed", "pending", "processing")
+            ):
+                continue
             try:
                 payload = self.read_package(package_path)
                 package_path.unlink(missing_ok=True)

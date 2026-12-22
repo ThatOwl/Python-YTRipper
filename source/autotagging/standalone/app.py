@@ -242,7 +242,10 @@ class TaggingStandaloneService:
                 result["final_queue_path"] = str(final_path)
                 result["status"] = "requeued_and_processed"
 
-        return format_requeue_results(results, output_format=output_format), 0
+        failed = not dry_run and any(
+            not result["worker_processed"] or result["final_state"] == "failed" for result in results
+        )
+        return format_requeue_results(results, output_format=output_format), int(failed)
 
     def run_worker(
         self,

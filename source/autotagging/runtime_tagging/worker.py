@@ -3,9 +3,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
-from autotagging.runtime_tagging.media_identity import media_digest, remember_download
+from autotagging.runtime_tagging.media_identity import digest_handle, remember_download
 
-from utility.path_lock import package_lock
+from utility.path_lock import package_lock, publication_lock
 from utility.logger import get_logger
 
 from autotagging.core.candidate_resolver import CandidateResolver, TagCandidate
@@ -193,7 +193,7 @@ class TaggingWorker:
             payload = self.queue_store.read_package(original)
             if payload["job_id"] != marker["job_id"]:
                 raise ValueError("Report retry does not match the completed package")
-            self.results_report.update_from_package(payload)
+            self.results_report.update_from_package(payload, replay=True)
         except Exception as exc:
             logger.warning("Report retry failed: %s", exc)
             marker["state"] = "failed"
@@ -388,16 +388,21 @@ class TaggingWorker:
         candidate_obj = TagCandidate.from_dict(candidate)
         digest = payload.get("media_sha256")
         path = Path(payload.get("final_output_path", ""))
-        if media_digest(path) != digest:
-            raise ValueError(f"Media changed since download. Refusing automatic tag write: {path}")
-        result = self.tag_writer.write_candidate(payload.get("final_output_path", ""), candidate_obj)
-        payload["write_result"] = result.to_dict()
+        # Pass the verified open file through Mutagen. Reopening its name here
+        # would allow a rename to redirect either the write or the identity update.
+        with publication_lock(path), path.open("r+b") as handle:
+            if digest_handle(path, handle) != digest:
+                raise ValueError(f"Media changed since download. Refusing automatic tag write: {path}")
+            result = self.tag_writer.write_candidate(handle, candidate_obj)
+            payload["write_result"] = result.to_dict()
+            if result.success:
+                handle.flush()
+                payload["media_sha256"] = digest_handle(path, handle)
+                try:
+                    remember_download(self.queue_store.base_dir, path, payload["source"]["url"], payload["media_sha256"])
+                except OSError as exc:
+                    logger.warning("Could not refresh download identity: %s", exc)
         if result.success:
-            try:
-                payload["media_sha256"] = media_digest(path)
-                remember_download(self.queue_store.base_dir, path, payload["source"]["url"], payload["media_sha256"])
-            except (OSError, ValueError) as exc:
-                logger.warning("Could not refresh download identity: %s", exc)
             completed_actions = list(payload.get("completed_actions", []))
             if "write_tags" not in completed_actions:
                 completed_actions.append("write_tags")
