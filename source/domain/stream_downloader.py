@@ -1,56 +1,49 @@
-"""StreamDownloadService
-Responsibility: “Given a stream → download it”
-Thin adapter over pytubefix
-"""
+"""Transfer one selected stream. The orchestrator owns the per-item retry budget."""
+
+from http.client import IncompleteRead
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+
+import pytubefix.exceptions as ptf_ex
 from pytubefix import Stream as ptfStream
 
-from utility.logger import get_logger
 from utility.utils import StreamDownloadError
 
-logger = get_logger( __name__,"StreamDownloader_debug.log")
 
-class StreamDownloadService(object):
-    """docstring for StreamDownloadService."""
+class RetryableStreamError(StreamDownloadError):
+    """Transfer failed in a way that may recover with a fresh stream URL."""
 
-    #TODO: cleanup (mess of parameters) 
-    #TODO:  return path or object => find out if ffmpeg performance improves 
-    #       RAM intensive! => large files may require own method*S* !
+
+def _is_transient_transfer_error(error: Exception) -> bool:
+    if isinstance(error, HTTPError):
+        return error.code in {403, 408, 500, 502, 503, 504}
+    if isinstance(error, URLError):
+        return isinstance(error.reason, OSError)
+    return isinstance(error, (TimeoutError, ConnectionError, IncompleteRead)) or isinstance(
+        error, getattr(ptf_ex, "MaxRetriesExceeded", ())
+    )
+
+
+class StreamDownloadService:
     @staticmethod
-    def download_stream(stream: ptfStream, download_dir: Path) -> Path | None:
-        """
-        Downloads a specified audio or video stream with given parameters.              
-            Args:
-                stream (ptf.Stream): The YouTube video stream object to download.
-                download_dir (Path): The directory where the downloaded file will be saved.
-            Returns:
-                Path | None: The file path of the downloaded stream, or None if no suitable stream is found.
-            Logs:
-                - Debug logs for the download process, including the stream identifier and download path.
-                - Exception logs if the download fails, including the error message.
-            Raises:
-                StreamDownloadError: If there is an error during the download process.
-        """
+    def download_stream(stream: ptfStream, download_dir: Path) -> Path:
         if stream is None:
             raise StreamDownloadError("Cannot download: stream is None")
-        identifier = "unknown"
-        
+        kind = "video" if stream.includes_video_track else "audio"
         try:
-            identifier = "audio" if stream.includes_audio_track and not stream.includes_video_track else "video" if stream.includes_video_track else "Error"
-            
-            downloaded_path:Path = Path(stream.download
-                (
+            downloaded = stream.download(
                 output_path=str(download_dir),
                 skip_existing=False,
                 timeout=5,
-                max_retries=3
-                )
+                max_retries=0,
             )
-            
-            logger.debug(f"{identifier} stream downloaded to: {downloaded_path}")
-            return downloaded_path
-        
-        except Exception as e:
-            logger.exception(f"Error downloading {identifier} stream: {e}")
-            raise StreamDownloadError(f"Error downloading {identifier} stream: {e}") from e
-    
+        except Exception as exc:
+            error_type = RetryableStreamError if _is_transient_transfer_error(exc) else StreamDownloadError
+            raise error_type(f"Error downloading {kind} stream: {exc}") from exc
+
+        if not downloaded:
+            raise RetryableStreamError(f"No {kind} stream downloaded")
+        path = Path(downloaded)
+        if not path.is_file() or path.stat().st_size == 0:
+            raise RetryableStreamError(f"Missing or empty {kind} stream")
+        return path

@@ -2,6 +2,8 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 from typing import List
 import shutil
+import stat
+import time
 import uuid
 
 import pytubefix as ptf
@@ -26,7 +28,7 @@ from infrastructure.stream_converter import StreamConverter
 from infrastructure.url_handler import URLHandler
 from infrastructure.os_interactions import OSInteractions
 from infrastructure.thumbnail_handler import ThumbnailHandler
-from domain.stream_downloader import StreamDownloadService
+from domain.stream_downloader import RetryableStreamError, StreamDownloadService
 from domain.stream_selector import StreamSelector
 from domain.video_fetcher import VideoFetcher
 
@@ -35,6 +37,9 @@ logger = get_logger(__name__, "download_orchestrator_debug.log")
 
 class DownloadOrchestrator:
     """Coordinates fetching, selecting, downloading and final media assembly."""
+
+    MAX_DOWNLOAD_ATTEMPTS = 3
+    RETRY_DELAY_SECONDS = 5
 
     def __init__(
         self,
@@ -232,6 +237,17 @@ class DownloadOrchestrator:
         )
 
     @staticmethod
+    def _remove_empty_target(path: Path) -> None:
+        """Remove only a legacy zero-byte regular file at the exact output path."""
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return
+        if stat.S_ISREG(info.st_mode) and info.st_size == 0 and info.st_nlink == 1:
+            path.unlink(missing_ok=True)
+            logger.info("Removed empty download: %s", path)
+
+    @staticmethod
     def _publish(source: Path, destination: Path) -> None:
         try:
             destination.hardlink_to(source)
@@ -264,6 +280,10 @@ class DownloadOrchestrator:
                 self.media_assembler.verify_output(separate_audio, audio_only=True, raw=True, duration=duration)
             digest = media_digest(primary)
             destination = target.parent / primary.name
+            if options.donotconvert:
+                self._remove_empty_target(destination)
+                if separate_audio:
+                    self._remove_empty_target(target.parent / separate_audio.name)
             self._publish(primary, destination)
             if separate_audio:
                 try:
@@ -272,6 +292,27 @@ class DownloadOrchestrator:
                     destination.unlink()
                     raise
             return destination, digest
+
+    def _download_with_retries(
+        self, video_obj: ptf.YouTube, video_url: str, target: Path,
+        options: DownloadOptions, duration: int | None,
+    ) -> tuple[Path, str]:
+        # Each attempt has its own staging directory. Both streams share this limit.
+        attempt = 1
+        while True:
+            try:
+                return self._stage_download(video_obj, target, options, duration)
+            except RetryableStreamError as exc:
+                if attempt >= self.MAX_DOWNLOAD_ATTEMPTS or not video_url:
+                    raise StreamDownloadError(f"{exc} (after {attempt} attempts)") from exc
+                attempt += 1
+                logger.warning(
+                    "%s: %s. Retrying in %ds (attempt %d/%d)",
+                    target.name, exc, self.RETRY_DELAY_SECONDS, attempt, self.MAX_DOWNLOAD_ATTEMPTS,
+                )
+            time.sleep(self.RETRY_DELAY_SECONDS)
+            # Selecting streams on a fresh object avoids reusing an expired media URL.
+            video_obj = self.vid_fetcher.get_video_obj(video_url)
 
     def download_single(
         self,
@@ -304,6 +345,8 @@ class DownloadOrchestrator:
         try:
             duration = getattr(video_obj, "length", None)
             digest = ""
+            if not options.donotconvert:
+                self._remove_empty_target(target_file)
             if not options.donotconvert and target_file.exists():
                 self.media_assembler.verify_output(
                     target_file, audio_only=options.audio_only, raw=False, duration=duration,
@@ -313,7 +356,9 @@ class DownloadOrchestrator:
                 final_path = target_file
                 logger.info("Skipping verified output: %s", final_path)
             else:
-                final_path, digest = self._stage_download(video_obj, target_file, options, duration)
+                final_path, digest = self._download_with_retries(
+                    video_obj, video_url, target_file, options, duration,
+                )
                 try:
                     remember_download(self.tagging_queue_store.base_dir, final_path, video_url, digest)
                 except OSError as exc:

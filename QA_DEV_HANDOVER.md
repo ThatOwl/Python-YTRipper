@@ -1,5 +1,9 @@
 # Developer handover · 2026-12-20
 
+## Transfer recovery · 2026-12-22 · task/download-retries
+
+HTTP 403 and empty-stream recovery are ready for independent QA. Each item gets up to three transfer attempts with five seconds between attempts. Retry an exact zero-byte target in place. The [smoke log](QA_SMOKE.md) covers cleanup, source refresh and failure reporting.
+
 ## Developer update · 2026-12-22 · task/qa-web-tagging
 
 QA-1, QA-9, QA-10, QA-14 and QA-16 pass offline and are ready for independent retest. Commit `2990dbd` added identity checks before automatic web processing was enabled. See [the smoke log](QA_SMOKE.md) for results. For live QA, use a fresh destination first, then retry with the same queue directory. Check an older same-name file separately. With Autotag on, it should remain untouched and the item should fail if its identity cannot be verified.

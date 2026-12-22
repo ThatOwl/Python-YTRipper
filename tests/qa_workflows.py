@@ -10,11 +10,12 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from mutagen.easyid3 import EasyID3
 from mutagen.mp4 import MP4
 
-from tests.qa_smoke import audio, clip
+from tests.qa_smoke import audio, clip, video
 from application.download_job_service import DownloadJobService
 from application.download_orchestrator import DownloadOrchestrator
 from application.health_check_service import HealthCheckService
@@ -127,6 +128,65 @@ class WorkflowChecks(unittest.TestCase):
         retry = self.download.download_single(self.opts, self.root, video_obj=item)
         self.assertFalse(retry.success)
         self.assertEqual(result.output_path.read_bytes(), b"keep")
+
+    @patch("time.sleep")
+    def test_empty_audio_then_403_retries_with_one_shared_limit(self, sleep):
+        target = self.root / "Example.mp3"
+        target.touch()
+        stream = audio(96)
+
+        def empty(output_path, **kwargs):
+            path = Path(output_path) / "Example.m4a"
+            path.touch()
+            return path
+
+        stream.download = Mock(side_effect=empty)
+        denied = audio(96)
+        denied.download = Mock(side_effect=HTTPError("https://example.invalid", 403, "Forbidden", {}, None))
+        self.fetcher.get_video_obj.side_effect = [clip(denied), self.track()]
+        result = self.download.download_single(self.opts, self.root, video_obj=clip(stream))
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(result.output_path, target)
+        self.assertGreater(target.stat().st_size, 0)
+        self.assertEqual(len(self.queue.list_state_files("pending")), 1)
+        self.assertFalse(list(self.root.glob(".ytripper-*")))
+
+    @patch("time.sleep")
+    def test_empty_mp4_and_forbidden_stream_recover_in_one_job(self, sleep):
+        title = "L.P. Rhythm - Versatile (tiktok version, slowed+low honour/mog sound)"
+        output = self.root / (title.replace("/", "") + ".mp4")
+        output.touch()
+        self.opts.audio_only = self.opts.audio_mp3 = False
+        self.opts.autotag = False
+        self.opts.prepare_tagging = True
+        source = self.root / "source.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=160x90:d=1",
+                        "-c:v", "libx264", str(source)], check=True)
+        sound = self.tone("source.m4a")
+        first, fresh = video(90, 25), video(90, 25)
+        for stream in (first, fresh):
+            stream.includes_video_track = True
+            stream.includes_audio_track = False
+            stream.video_codec = "h264"
+
+        def forbidden(output_path, **kwargs):
+            (Path(output_path) / output.name).touch()
+            raise HTTPError("https://example.invalid", 403, "Forbidden", {}, None)
+
+        first.download = Mock(side_effect=forbidden)
+        fresh.download = Mock(side_effect=lambda output_path, **kw: shutil.copyfile(source, Path(output_path) / output.name))
+        soundtrack = audio(96)
+        soundtrack.download = Mock(side_effect=lambda output_path, **kw: shutil.copyfile(sound, Path(output_path) / sound.name))
+        self.fetcher.get_video_obj.return_value = clip(fresh, soundtrack, title=title)
+        result = self.download.download_single(self.opts, self.root, video_obj=clip(first, title=title))
+        self.assertTrue(result.success, result.errors)
+        sleep.assert_called_once_with(5)
+        self.assertEqual(result.output_path, output)
+        self.assertEqual(len(self.queue.list_state_files("pending")), 1)
+        self.assertFalse(list(self.root.glob(".ytripper-*")))
+        subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(output),
+                        "-map", "0:v", "-map", "0:a", "-f", "null", "-"], check=True)
 
     def test_invalid_exact_target_is_preserved(self):
         path = self.root / "Example.mp3"

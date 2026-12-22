@@ -1,5 +1,16 @@
 # Smoke test log
 
+## Transfer recovery · 2026-12-22 · task/download-retries
+
+The old exact-target zero-byte conflict in the playlist retest below is now recoverable. The prior branch failed before transfer on an empty MP4 and stopped on the first HTTP 403. The new behavior applies to each item in CLI and web downloads. No authentication changes.
+
+- Simulated a 403 after creating an empty file with the reported L.P. Rhythm filename. Starting with an empty target, the second attempt produced an MP4 that decoded with both tracks and one pending tagging package.
+- Three consecutive 403s produced two five-second waits and one final failure. No partial data, staging directories or packages remained. A permission error failed immediately. Cleanup preserved unrelated files, hard links and symlinks.
+- An empty audio response followed by 403 recovered on attempt three. A separate run used the installed pytubefix file writer, a simulated HTTP error and the actual delay. It recovered in 5.11 seconds.
+- Discovery passed 145 with 11 PowerShell skips. CLI subprocess passed 5/5. Smoke passed 5/9 and workflows passed 22/25. The outstanding findings are QA-2, QA-3, QA-4, QA-6, QA-11, QA-15 and QA-17 in these suites. Live YouTube, browser and native Windows behavior were not retested.
+
+For independent QA, retry the same playlist with a zero-byte exact MP3 and an unrelated empty M4A. Expect the MP3 to be downloaded or reported failed after bounded retries, the unrelated M4A preserved and one result per item. Confirm the web and CLI reports agree with the files.
+
 ## Developer retest · 2026-12-22 · task/qa-web-tagging
 
 Reproduced the five findings on the QA baseline `b412c86`. Offline retest used disposable queues and generated media with real FFmpeg, FFprobe, Mutagen, the default web runner and controlled stream sources.
