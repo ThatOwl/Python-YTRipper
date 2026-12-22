@@ -1,3 +1,4 @@
+import io
 import sys
 import tempfile
 import types
@@ -43,6 +44,7 @@ if "ffmpeg" not in sys.modules:
     sys.modules["ffmpeg"] = ffmpeg_stub
 
 from application.download_orchestrator import DownloadOrchestrator
+from domain.stream_downloader import _download_ranges, RetryableStreamError
 from utility.utils import DownloadOptions, DownloadResult
 
 
@@ -121,6 +123,19 @@ class TestDownloadOrchestratorFailures(unittest.TestCase):
                 self.skipTest(f"Symlinks unavailable: {exc}")
             DownloadOrchestrator._remove_empty_target(link)
             self.assertTrue(link.is_symlink())
+
+    def test_short_second_range_stops_without_repeating_the_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            block = 9 * 1024 * 1024
+            stream = Mock(filesize=block + 10, url="https://example.invalid/media?itag=140")
+            stream.get_file_path.return_value = str(Path(tmp) / "media.m4a")
+            with patch("domain.stream_downloader.urlopen",
+                       side_effect=[io.BytesIO(b"x" * block), io.BytesIO()]) as get:
+                with self.assertRaises(RetryableStreamError):
+                    _download_ranges(stream, Path(tmp))
+            self.assertEqual(get.call_count, 2)
+            self.assertTrue(get.call_args.args[0].full_url.endswith(f"range={block}-{block + 9}"))
+            stream.on_complete.assert_not_called()
 
     def test_invalid_or_inaccessible_url_returns_failed_result(self):
         url_handler = Mock()

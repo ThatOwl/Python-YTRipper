@@ -9,6 +9,7 @@ import uuid
 import pytubefix as ptf
 
 from utility.logger import get_logger
+from utility.path_lock import publication_lock
 from utility.utils import (
     PlaylistFetchError,
     StreamDownloadError,
@@ -244,25 +245,34 @@ class DownloadOrchestrator:
         except FileNotFoundError:
             return
         if stat.S_ISREG(info.st_mode) and info.st_size == 0 and info.st_nlink == 1:
-            path.unlink(missing_ok=True)
-            logger.info("Removed empty download: %s", path)
+            with publication_lock(path):
+                try:
+                    current = path.lstat()
+                except FileNotFoundError:
+                    return
+                if (current.st_size == 0 and current.st_nlink == 1
+                        and stat.S_ISREG(current.st_mode) and
+                        (current.st_dev, current.st_ino) == (info.st_dev, info.st_ino)):
+                    path.unlink()
+                    logger.info("Removed empty download: %s", path)
 
     @staticmethod
     def _publish(source: Path, destination: Path) -> None:
-        try:
-            destination.hardlink_to(source)
-        except FileExistsError:
-            raise
-        except OSError:
-            # Removable drives and network shares may lack hard links.
-            with source.open("rb") as src, destination.open("xb") as dest:
-                try:
-                    shutil.copyfileobj(src, dest)
-                    dest.flush()
-                except OSError:
-                    dest.close()
-                    destination.unlink()
-                    raise
+        with publication_lock(destination):
+            try:
+                destination.hardlink_to(source)
+            except FileExistsError:
+                raise
+            except OSError:
+                # Removable drives and network shares may lack hard links.
+                with source.open("rb") as src, destination.open("xb") as dest:
+                    try:
+                        shutil.copyfileobj(src, dest)
+                        dest.flush()
+                    except OSError:
+                        dest.close()
+                        destination.unlink()
+                        raise
 
     def _stage_download(self, video_obj, target: Path, options: DownloadOptions, duration) -> tuple[Path, str]:
         # Keep stream names and assembler scratch files isolated from existing media.
@@ -436,6 +446,7 @@ class DownloadOrchestrator:
         try:
             package = self.tagging_package_builder.build_package(
                 final_output_path=final_path,
+                media_sha256=digest,
                 download_directory=download_dir,
                 video_obj=video_obj,
                 options=options,
@@ -445,8 +456,6 @@ class DownloadOrchestrator:
                 playlist_title=playlist_title,
                 result_report_path=results_report_path,
             )
-            if options.autotag:
-                package.media_sha256 = digest
             package_path = self.tagging_queue_store.write_pending_package(package)
             logger.info("Prepared tagging package: %s", package_path)
             return {

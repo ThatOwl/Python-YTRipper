@@ -325,6 +325,17 @@ class TaggingWorker:
             )
             return payload, "done"
 
+        if not payload.get("media_sha256"):
+            payload["write_result"] = {
+                "success": False,
+                "status": "skipped: missing original media digest, manual review required",
+                "wrote_fields": [],
+            }
+            self.queue_store.event_logger.emit_package_event(
+                "tag_write_skipped", payload, reason=payload["write_result"]["status"],
+            )
+            return payload, "skipped"
+
         if not candidate.get("write_allowed"):
             payload["write_result"] = {
                 "success": False,
@@ -343,17 +354,16 @@ class TaggingWorker:
         candidate_obj = TagCandidate.from_dict(candidate)
         digest = payload.get("media_sha256")
         path = Path(payload.get("final_output_path", ""))
-        if digest and media_digest(path) != digest:
+        if media_digest(path) != digest:
             raise ValueError(f"Media changed since download. Refusing automatic tag write: {path}")
         result = self.tag_writer.write_candidate(payload.get("final_output_path", ""), candidate_obj)
         payload["write_result"] = result.to_dict()
         if result.success:
-            if digest:
-                try:
-                    payload["media_sha256"] = media_digest(path)
-                    remember_download(self.queue_store.base_dir, path, payload["source"]["url"], payload["media_sha256"])
-                except (OSError, ValueError) as exc:
-                    logger.warning("Could not refresh download identity: %s", exc)
+            try:
+                payload["media_sha256"] = media_digest(path)
+                remember_download(self.queue_store.base_dir, path, payload["source"]["url"], payload["media_sha256"])
+            except (OSError, ValueError) as exc:
+                logger.warning("Could not refresh download identity: %s", exc)
             completed_actions = list(payload.get("completed_actions", []))
             if "write_tags" not in completed_actions:
                 completed_actions.append("write_tags")

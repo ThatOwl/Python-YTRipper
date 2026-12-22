@@ -169,6 +169,15 @@ class MediaAssembler:
         if not valid:
             raise ValueError(f"Incompatible media: {path}")
 
+        # Packet counts alone do not catch a damaged frame inside a valid container.
+        decoded = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path.resolve()),
+             "-map", "0:a?", "-map", "0:V?", "-f", "null", "-"],
+            capture_output=True, text=True,
+        )
+        if decoded.returncode or decoded.stderr:
+            raise ValueError(f"Undecodable media: {path} ({decoded.stderr.strip()[:300]})")
+
     def expected_extension(self, options: DownloadOptions) -> str:
         """Lightweight extension prediction for skip-existing checks before streams are selected."""
         fmt = (options.preferred_format or "").strip().lower().lstrip(".")

@@ -10,6 +10,7 @@ import utility.preferences as preferences
 from utility.utils import DownloadOptions
 
 from autotagging.runtime_tagging.event_logger import TaggingEventLogger
+from autotagging.runtime_tagging.media_identity import media_digest
 from autotagging.runtime_tagging.models import TaggingPackage, TaggingSourceSnapshot
 
 
@@ -63,13 +64,19 @@ class TaggingPackageBuilder:
         sequence_no: int = 0,
         playlist_title: str | None = None,
         result_report_path: Path | str | None = None,
+        media_sha256: str | None = None,
     ) -> TaggingPackage:
         final_path = Path(final_output_path)
         download_dir = Path(download_directory)
         created_at = _utc_now_iso()
         active_session_id = session_id or str(uuid.uuid4())
 
+        # Only new packages can acquire evidence here. Never infer identity
+        # from whatever happens to occupy an old queued path at processing time.
+        if media_sha256 is None and "autotag" in requested_actions and final_path.is_file():
+            media_sha256 = media_digest(final_path)
         return TaggingPackage(
+            media_sha256=media_sha256 or "",
             package_version=self.PACKAGE_VERSION,
             job_id=str(uuid.uuid4()),
             session_id=active_session_id,

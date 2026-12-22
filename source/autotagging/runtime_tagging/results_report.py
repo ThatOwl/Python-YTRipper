@@ -1,14 +1,14 @@
 import csv
 import io
 import os
+import stat
+from tempfile import NamedTemporaryFile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from utility.logger import get_logger
+from utility.path_lock import publication_lock
 from utility.utils import DownloadResult, sanitize_filename
-
-logger = get_logger(__name__, "tagging_results_report_debug.log")
 
 
 RESULT_REPORT_FIELDS = [
@@ -93,22 +93,34 @@ class TaggingResultsReport:
     def _edit_rows(self, path: Path):
         """Serialize the full read/merge/write across downloader and worker processes."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a+", newline="", encoding="utf-8") as handle:
-            handle.seek(0)
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(handle, fcntl.LOCK_EX)
-            # Closing the descriptor releases the lock, including on exceptions.
-            handle.seek(0)
-            rows = [self._normalize_row(row) for row in csv.DictReader(handle)]
+        with publication_lock(path):
+            rows = []
+            mode = None
+            if path.is_symlink():
+                raise ValueError(f"Refusing to replace report link: {path}")
+            if path.exists():
+                # Check write access to the original too. A writable parent
+                # alone must not permit replacing a read-only report.
+                with path.open("a+", newline="", encoding="utf-8") as handle:
+                    mode = stat.S_IMODE(os.fstat(handle.fileno()).st_mode)
+                    handle.seek(0)
+                    rows = [self._normalize_row(row) for row in csv.DictReader(handle, strict=True)]
             indexed = {self._row_key(row): row for row in rows}
             yield indexed
-            handle.seek(0)
-            handle.truncate()
-            self._write_rows(handle, indexed.values())
+            temp = NamedTemporaryFile(
+                mode="w", dir=path.parent, suffix=".tmp", newline="", encoding="utf-8", delete=False,
+            )
+            staged = Path(temp.name)
+            try:
+                with temp:
+                    self._write_rows(temp, indexed.values())
+                    temp.flush()
+                    os.fsync(temp.fileno())
+                if mode is not None:
+                    staged.chmod(mode)
+                staged.replace(path)
+            finally:
+                staged.unlink(missing_ok=True)
 
     def _write_rows(self, handle, rows: Any) -> None:
         normalized_rows = [self._normalize_row(dict(row)) for row in rows]

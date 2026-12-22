@@ -36,6 +36,18 @@ class _DummyVideo:
 
 
 class TestTaggingWorker(unittest.TestCase):
+    def test_unbound_package_is_skipped_for_manual_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = TaggingQueueStore(base_dir=Path(tmp))
+            writer = Mock()
+            worker = TaggingWorker(queue_store=store, tag_writer=writer)
+            payload = {"job_id": "legacy", "requested_actions": ["autotag"],
+                       "resolved_tags": {"write_allowed": True}}
+            result, state = worker._maybe_write_tags(payload)
+            self.assertEqual(state, "skipped")
+            self.assertIn("manual review", result["write_result"]["status"])
+            writer.write_candidate.assert_not_called()
+
     def test_concurrent_download_and_worker_reports_keep_every_job(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             path = Path(tmpdir) / "shared.csv"
