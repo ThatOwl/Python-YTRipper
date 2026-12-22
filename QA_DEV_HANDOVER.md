@@ -44,11 +44,11 @@ Each test name below belongs to [tests.qa_recovery.Recovery](tests/qa_recovery.p
 
 ### Earlier handovers
 
-## Transfer recovery · 2026-12-22 · task/download-retries
+## Transfer recovery · 2026-12-22 · bugfix/download-retries
 
 HTTP 403 and empty-stream recovery are ready for independent QA. Each item gets up to three transfer attempts with five seconds between attempts. Retry an exact zero-byte target in place. The [smoke log](QA_SMOKE.md) covers cleanup, source refresh and failure reporting.
 
-## Developer update · 2026-12-22 · task/qa-web-tagging
+## Developer update · 2026-12-22 · bugfix/web-tagging
 
 QA-1, QA-9, QA-10, QA-14 and QA-16 pass offline and are ready for independent retest. Commit `2990dbd` added identity checks before automatic web processing was enabled. See [the smoke log](QA_SMOKE.md) for results. For live QA, use a fresh destination first, then retry with the same queue directory. Check an older same-name file separately. With Autotag on, it should remain untouched and the item should fail if its identity cannot be verified.
 
@@ -72,13 +72,13 @@ Next web group confirmed. Chromium displayed accurate partial and completed job 
 
 ## Developer update · 2026-12-22
 
-On `task/qa-media-and-csv`, QA-1, QA-7, QA-8, QA-12 and QA-13 are fixed in offline tests and ready for QA retest. See [the updated smoke log](QA_SMOKE.md) for coverage and outstanding live checks. Next priorities are web playlist reporting, automatic tagging and report ordering (QA-9, QA-10, QA-14, QA-16). Windows work remains separate.
+On `bugfix/media-and-csv`, QA-1, QA-7, QA-8, QA-12 and QA-13 are fixed in offline tests and ready for QA retest. See [the updated smoke log](QA_SMOKE.md) for coverage and outstanding live checks. Next priorities are web playlist reporting, automatic tagging and report ordering (QA-9, QA-10, QA-14, QA-16). Windows work remains separate.
 
 ## Original handover
 
-The branch `qa/web-gui-and-windows` collects both QA passes and the Windows audit. It starts at `0860de3` on `task/windows-one-click`.
+The branch `qa/web-gui-and-windows` collects both QA passes and the Windows audit. It starts at `0860de3` on `feature/one-click-setup`.
 
-- **Downloader and tagging fixes** — [QA_SMOKE.md](QA_SMOKE.md) and [tests/qa_workflows.py](tests/qa_workflows.py) cover `feature/web-gui-v1-foundation` at `d38fe7c`. The test counts below are from that revision.
+- **Downloader and tagging fixes** — [QA_SMOKE.md](QA_SMOKE.md) and [tests/qa_workflows.py](tests/qa_workflows.py) cover `feature/web-gui` at `d38fe7c`. The test counts below are from that revision.
 - **Windows startup fixes** — see the [implementation plan](WINDOWS_IMPLEMENTATION.md) and [Windows retest](QA_WINDOWS.md) at `0860de3`. Two remaining health-check gaps involve unsaved session destinations and read-only settings files.
 
 QA changed no application code. All findings below were open at handover. Use disposable media, configuration and queues. Two paths reproduced data loss.

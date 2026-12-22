@@ -1,6 +1,6 @@
 # Windows startup and permissions audit
 
-## Retest on task/windows-one-click at `0860de3`
+## Retest on feature/one-click-setup at `0860de3`
 
 I repeated the original cases on 2026-12-20 using disposable NTFS copies and the same reduced-privilege Windows token. The original findings below describe `d38fe7c`. Use this section for the current branch.
 

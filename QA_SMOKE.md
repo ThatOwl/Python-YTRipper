@@ -4,7 +4,7 @@
 
 **Hold release.** [The current developer handover](QA_DEV_HANDOVER.md) lists fixes and reproduction methods for QA-18 through QA-28. QA-1, QA-9, QA-10 and QA-14 are partially resolved. QA-16 is verified. Ordinary retries passed, with exceptions for no-progress transfers, cleanup races, damaged packets and a stream 404 policy question.
 
-Tested `task/download-retries` at `aec415cac2afa0ff0bdd0f799d02a827563a87d5`, including `2990dbd` and `3c1c65b`. QA branch `qa/web-tagging-and-retries` uses that exact base. Ran from disposable archives with isolated HOME, settings, queues, web stores, download roots and generated media. Only QA tests and documentation changed. No OAuth, credentials or token changes.
+Tested `bugfix/download-retries` at `aec415cac2afa0ff0bdd0f799d02a827563a87d5`, including `2990dbd` and `3c1c65b`. QA branch `qa/web-tagging-and-retries` uses that exact base. Ran from disposable archives with isolated HOME, settings, queues, web stores, download roots and generated media. Only QA tests and documentation changed. No OAuth, credentials or token changes.
 
 **Environment.** Debian 13 Linux x86_64, Python 3.13.5, FFmpeg and FFprobe 7.1.6-0+deb13u1, ffmpeg-python 0.2.0, pytubefix 11.4.0, pytube 16.2.1, requests 2.34.2, urllib3 2.8.1, mutagen 1.48.1, musicbrainzngs 0.7.1, FastAPI 0.168.4, Starlette 1.11.2, Uvicorn 0.58.0, httpx 0.29.0, Pydantic 2.14.4, Playwright 1.66.1 and Chromium headless shell 161.0.8219.4 (build 1260). No native Windows run. PowerShell was unavailable. [Windows QA](QA_WINDOWS.md) is unchanged.
 
@@ -102,7 +102,7 @@ Generated audio and explicit artist/title metadata avoid any dependency on a suc
 
 ## Earlier results
 
-## Transfer recovery · 2026-12-22 · task/download-retries
+## Transfer recovery · 2026-12-22 · bugfix/download-retries
 
 The old exact-target zero-byte conflict in the playlist retest below is now recoverable. The prior branch failed before transfer on an empty MP4 and stopped on the first HTTP 403. The new behavior applies to each item in CLI and web downloads. No authentication changes.
 
@@ -113,7 +113,7 @@ The old exact-target zero-byte conflict in the playlist retest below is now reco
 
 For independent QA, retry the same playlist with a zero-byte exact MP3 and an unrelated empty M4A. Expect the MP3 to be downloaded or reported failed after bounded retries, the unrelated M4A preserved and one result per item. Confirm the web and CLI reports agree with the files.
 
-## Developer retest · 2026-12-22 · task/qa-web-tagging
+## Developer retest · 2026-12-22 · bugfix/web-tagging
 
 Reproduced the five findings on the QA baseline `b412c86`. Offline retest used disposable queues and generated media with real FFmpeg, FFprobe, Mutagen, the default web runner and controlled stream sources.
 
@@ -130,7 +130,7 @@ Discovery passed 142 with 11 PowerShell skips. CLI subprocess passed 5/5. Smoke 
 
 **Verified QA-7, QA-8, QA-12 and QA-13. QA-1 remains partially open.** Invalid files and wrong extensions no longer caused false completion in the original probes. Autotagging an existing MP3 by filename can still overwrite another recording's metadata.
 
-Tested an isolated archive of `task/qa-media-and-csv` with disposable media, settings and queues. Debian 13, Python 3.13.5, FFmpeg and FFprobe 7.1.6, pytubefix 11.4.0, FastAPI 0.168.4 and Playwright 1.66.1 with headless Chromium. No native Windows run in this pass.
+Tested an isolated archive of `bugfix/media-and-csv` with disposable media, settings and queues. Debian 13, Python 3.13.5, FFmpeg and FFprobe 7.1.6, pytubefix 11.4.0, FastAPI 0.168.4 and Playwright 1.66.1 with headless Chromium. No native Windows run in this pass.
 
 ### Remaining risks
 
@@ -168,7 +168,7 @@ The batch input used the following rows.
 
 Discovery passed 141 of 152 with 11 PowerShell skips. CLI subprocess tests passed 5/5. Smoke passed 5/9. The original workflows passed 11/17. The expanded [workflows](tests/qa_workflows.py) passed 11/19, including two new failing methods for QA-1 and QA-17. Both duration subcases failed. The browser race probe still reproduced QA-5. QA-14 still failed specifically when the worker finished first.
 
-## Developer retest · 2026-12-22 · task/qa-media-and-csv
+## Developer retest · 2026-12-22 · bugfix/media-and-csv
 
 Reproduced QA-1, QA-7, QA-8, QA-12 and QA-13 before editing. All five now pass their offline regression probes. Historical observations below describe earlier revisions.
 
@@ -185,7 +185,7 @@ Discovery ran 152 tests with 141 passes and 11 PowerShell skips. All 5 CLI subpr
 
 ## Original baseline
 
-Tested 2026-12-20 on `feature/web-gui-v1-foundation`. Started at `90e87b0` with local Web UI documentation edits. The branch advanced to `a1efafa` during the run. The follow-up included the working-tree installer, launcher and installer test changes. I compared the tested source, launchers, microtools and tests to the workspace at the end. No application changes were needed for the probes.
+Tested 2026-12-20 on `feature/web-gui`. Started at `90e87b0` with local Web UI documentation edits. The branch advanced to `a1efafa` during the run. The follow-up included the working-tree installer, launcher and installer test changes. I compared the tested source, launchers, microtools and tests to the workspace at the end. No application changes were needed for the probes.
 
 **Release recommendation — address QA-1 and QA-7 first.** Both can overwrite existing user data. The ordinary suite passed 148/148, plus 5 CLI subprocess tests. The first 10 targeted probes passed 4 and reproduced QA-1 through QA-6.
 

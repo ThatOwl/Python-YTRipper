@@ -1,6 +1,6 @@
 # Windows startup handoff
 
-Branch `task/windows-one-click` starts at `d38fe7c`. Use `git log --reverse d38fe7c..HEAD` for the implementation sequence. The acceptance criteria below come from the local 2026-12-20 QA_WINDOWS.md audit. The original report and unrelated smoke-test work are outside these commits.
+Branch `feature/one-click-setup` starts at `d38fe7c`. Use `git log --reverse d38fe7c..HEAD` for the implementation sequence. The acceptance criteria below come from the local 2026-12-20 QA_WINDOWS.md audit. The original report and unrelated smoke-test work are outside these commits.
 
 ## Plan and acceptance criteria
 
