@@ -148,6 +148,7 @@ class DownloadResult:
     tagging_sequence_no: int = 0
     tagging_state: str = ""
     tagging_reason: str = ""
+    tagging_package_path: Path | None = None
 
     def __str__(self) -> str:
         status = "✓" if self.success else "✗"

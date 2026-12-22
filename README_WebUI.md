@@ -29,6 +29,14 @@ The default browser opens when the local server responds. If no browser opens (f
 
 A playlist appears as one job. Check its individual items for failed downloads. The Web UI currently accepts one URL per job and has no pause or cancel controls. For batch input from a file, see the [CLI README](README.md).
 
+### Playlist reports and automatic tagging
+
+**Job Detail** shows the playlist directory. With **Save results** enabled, the **Results file** points to a CSV in the download directory. It includes failed items. Single-video jobs follow the CLI convention and omit the CSV.
+
+**Autotag** starts a background worker for successful downloads from that job. Keep the server running while it finishes. Download status can be complete while the worker is still updating the CSV.
+
+Automatic tagging of existing files requires a matching source URL and SHA-256 digest in `runtime-tagging/media-identity/`. Older downloads, files edited outside the worker, and files whose identity record was removed may fail this check. Use a fresh destination to download a new copy safely. The worker checks the file contents again before writing.
+
 ### Presets and saved settings
 
 - **Load preset** immediately replaces the current session settings. Choose a preset before making edits.

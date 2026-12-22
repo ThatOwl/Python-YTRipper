@@ -64,6 +64,7 @@ class DownloadOrchestrator:
         )
         self.tagging_session_id = str(uuid.uuid4())
         self.tagging_sequence_no = 0
+        self.playlist_dir: Path | None = None
 
     @staticmethod
     def _failure_result(
@@ -111,6 +112,7 @@ class DownloadOrchestrator:
                 playlist_obj.title,
                 options.no_dir_date,
             )
+            self.playlist_dir = playlist_dir
             videos = self.media_info_service.get_playlist_videos(playlist_url, playlist=playlist_obj)
             logger.debug("Found %s videos in playlist %s", len(videos), playlist_obj.title)
             if not videos:
@@ -335,6 +337,7 @@ class DownloadOrchestrator:
                 output_path=final_path,
                 source_author=str(getattr(video_obj, "author", "") or ""),
                 playlist_title=playlist_title or "",
+                tagging_package_path=Path(tagging_info["package_path"]) if tagging_info else None,
                 tagging_job_id=str((tagging_info or {}).get("job_id", "") or ""),
                 tagging_session_id=str((tagging_info or {}).get("session_id", "") or ""),
                 tagging_sequence_no=int((tagging_info or {}).get("sequence_no", 0) or 0),
@@ -418,6 +421,7 @@ class DownloadOrchestrator:
         results_report_path: Path | None = None,
     ) -> List[DownloadResult]:
         results: List[DownloadResult] = []
+        self.playlist_dir = None
         base_download_dir = self.os_handler.expand_path(options.default_download_directory)
 
         if not (self.urlh.is_youtube_url(url) and self.urlh.is_accessible(url)):

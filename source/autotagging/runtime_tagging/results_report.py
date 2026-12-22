@@ -1,5 +1,7 @@
 import csv
 import io
+import os
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -60,14 +62,16 @@ class TaggingResultsReport:
         report_path: str | Path,
     ) -> Path:
         path = Path(report_path)
-        rows = self._read_rows(path)
-        indexed_rows = {self._row_key(row): row for row in rows}
-
-        for result in results:
-            row = self._row_from_download_result(result)
-            indexed_rows[self._row_key(row)] = row
-
-        self._write_rows(path, indexed_rows.values())
+        with self._edit_rows(path) as indexed_rows:
+            for result in results:
+                row = self._row_from_download_result(result)
+                key = self._row_key(row)
+                existing = indexed_rows.get(key)
+                if row["job_id"] and existing and existing["tag_state"]:
+                    # The worker may finish before the downloader seeds this row.
+                    for field in RESULT_REPORT_FIELDS[RESULT_REPORT_FIELDS.index("tag_state"):]:
+                        row[field] = existing[field]
+                indexed_rows[key] = row
         return path
 
     def update_from_package(self, payload: dict[str, Any]) -> Path | None:
@@ -77,29 +81,36 @@ class TaggingResultsReport:
             return None
 
         path = Path(str(report_path))
-        rows = self._read_rows(path)
-        indexed_rows = {self._row_key(row): row for row in rows}
-        matched_key = self._find_existing_key(payload, indexed_rows)
-        row = self._row_from_package(payload, indexed_rows, matched_key)
-        if matched_key and matched_key != self._row_key(row):
-            indexed_rows.pop(matched_key, None)
-        indexed_rows[self._row_key(row)] = row
-        self._write_rows(path, indexed_rows.values())
+        with self._edit_rows(path) as indexed_rows:
+            matched_key = self._find_existing_key(payload, indexed_rows)
+            row = self._row_from_package(payload, indexed_rows, matched_key)
+            if matched_key and matched_key != self._row_key(row):
+                indexed_rows.pop(matched_key, None)
+            indexed_rows[self._row_key(row)] = row
         return path
 
-    def _read_rows(self, report_path: Path) -> list[dict[str, str]]:
-        if not report_path.exists():
-            return []
+    @contextmanager
+    def _edit_rows(self, path: Path):
+        """Serialize the full read/merge/write across downloader and worker processes."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+", newline="", encoding="utf-8") as handle:
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            # Closing the descriptor releases the lock, including on exceptions.
+            handle.seek(0)
+            rows = [self._normalize_row(row) for row in csv.DictReader(handle)]
+            indexed = {self._row_key(row): row for row in rows}
+            yield indexed
+            handle.seek(0)
+            handle.truncate()
+            self._write_rows(handle, indexed.values())
 
-        try:
-            with open(report_path, "r", newline="", encoding="utf-8") as handle:
-                reader = csv.DictReader(handle)
-                return [self._normalize_row(dict(row)) for row in reader]
-        except Exception as exc:
-            logger.warning("Failed to read results report %s: %s", report_path, exc)
-            return []
-
-    def _write_rows(self, report_path: Path, rows: Any) -> None:
+    def _write_rows(self, handle, rows: Any) -> None:
         normalized_rows = [self._normalize_row(dict(row)) for row in rows]
         normalized_rows.sort(
             key=lambda row: (
@@ -109,12 +120,9 @@ class TaggingResultsReport:
                 row.get("job_id", ""),
             )
         )
-        report_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(report_path, "w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=RESULT_REPORT_FIELDS)
-            writer.writeheader()
-            for row in normalized_rows:
-                writer.writerow({field: row.get(field, "") for field in RESULT_REPORT_FIELDS})
+        writer = csv.DictWriter(handle, fieldnames=RESULT_REPORT_FIELDS)
+        writer.writeheader()
+        writer.writerows(normalized_rows)
 
     def _row_from_download_result(self, result: DownloadResult) -> dict[str, str]:
         return self._normalize_row(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
 from application.job_event_store import JobEventStore
@@ -111,8 +112,10 @@ class DownloadJobService:
 
         try:
             self._update_status(job_id, "running")
-            results = self._resolve_download_runner()(url, option_snapshot)
-            self._finalize_job(job_id, results)
+            if self._download_runner is not None:
+                self._finalize_job(job_id, self._download_runner(url, option_snapshot))
+            else:
+                self._download_web_job(job_id, url, option_snapshot)
         except Exception as exc:
             logger.error("Download job %s failed: %s", job_id, exc)
             self._finalize_failure(job_id, str(exc))
@@ -120,15 +123,46 @@ class DownloadJobService:
             with self._lock:
                 self._threads.pop(job_id, None)
 
-    def _resolve_download_runner(self) -> Callable[[str, DownloadOptions], list[DownloadResult]]:
-        if self._download_runner is not None:
-            return self._download_runner
-
+    def _download_web_job(self, job_id: str, url: str, options: DownloadOptions) -> None:
         from application.download_orchestrator import DownloadOrchestrator
+        from autotagging.runtime_tagging.results_report import TaggingResultsReport
 
+        # Each job owns a session, playlist directory and sequence of packages.
         orchestrator = DownloadOrchestrator()
-        self._download_runner = lambda url, options: orchestrator.download(url=url, options=options)
-        return self._download_runner
+        report_path = None
+        if options.save_results and self.url_handler.is_youtube_playlist(url) and not self.url_handler.has_start_radio(url):
+            report_path = TaggingResultsReport().build_report_path(
+                orchestrator.os_handler.expand_path(options.default_download_directory),
+                playlist_name="playlist",
+                timestamp_label=f"{datetime.now():%Y-%m-%d_%H-%M-%S}_{job_id[:8]}",
+            )
+        results = orchestrator.download(url=url, options=options, results_report_path=report_path)
+        if report_path:
+            orchestrator.os_handler.save_download_results(
+                results, report_path.parent, report_path=report_path,
+            )
+        packages = [item.tagging_package_path for item in results if item.success and item.tagging_package_path]
+        if options.autotag and packages:
+            threading.Thread(
+                target=self._tag_packages,
+                args=(orchestrator.tagging_queue_store, packages),
+                name=f"autotag-{job_id}", daemon=True,
+            ).start()
+        self._finalize_job(job_id, results, playlist_dir=orchestrator.playlist_dir, report_path=report_path)
+
+    @staticmethod
+    def _tag_packages(queue_store, packages: list[Path]) -> None:
+        from autotagging.runtime_tagging.worker import TaggingWorker
+
+        worker = TaggingWorker(queue_store=queue_store)
+        for package in packages:
+            try:
+                worker.process_package_file(package)
+            except FileNotFoundError:
+                # A standalone worker can claim the same pending package first.
+                logger.info("Tagging package already claimed: %s", package)
+            except Exception:
+                logger.exception("Could not process tagging package %s", package)
 
     def _update_status(self, job_id: str, status: str, *, started: bool = False) -> None:
         with self._lock:
@@ -140,12 +174,17 @@ class DownloadJobService:
                 detail.summary.started_at = self._utc_now_iso()
             self.job_store.save_detail(detail)
 
-    def _finalize_job(self, job_id: str, results: list[DownloadResult]) -> None:
+    def _finalize_job(
+        self, job_id: str, results: list[DownloadResult], *,
+        playlist_dir: Path | None = None, report_path: Path | None = None,
+    ) -> None:
         with self._lock:
             detail = self.job_store.get_detail(job_id)
             if detail is None:
                 return
 
+            detail.summary.playlist_dir = str(playlist_dir or "")
+            detail.summary.results_path = str(report_path or "")
             if not results:
                 detail.summary.status = "failed"
                 detail.summary.finished_at = self._utc_now_iso()

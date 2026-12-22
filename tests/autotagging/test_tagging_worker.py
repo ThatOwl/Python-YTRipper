@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -35,6 +36,31 @@ class _DummyVideo:
 
 
 class TestTaggingWorker(unittest.TestCase):
+    def test_concurrent_download_and_worker_reports_keep_every_job(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "shared.csv"
+
+            def update(index):
+                job = str(index // 2)
+                report = TaggingResultsReport()
+                if index % 2:
+                    report.update_from_package({
+                        "job_id": job, "state": "written", "result_report": {"report_path": str(path)},
+                        "resolved_tags": {"title": job}, "write_result": {"wrote_fields": ["title"]},
+                    })
+                else:
+                    result = DownloadResult(success=True, errors=[], tagging_job_id=job)
+                    report.upsert_download_results([result], report_path=path)
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                list(pool.map(update, range(40)))
+            with path.open(encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertCountEqual([row["job_id"] for row in rows], map(str, range(20)))
+            for row in rows:
+                self.assertEqual(row["tag_state"], "written")
+                self.assertEqual(row["written_title"], row["job_id"])
+
     def test_worker_updates_existing_results_report_row_in_place(self):
         builder = TaggingPackageBuilder()
         options = DownloadOptions(autotag=True, save_results=True)

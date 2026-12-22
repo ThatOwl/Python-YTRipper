@@ -1,5 +1,18 @@
 # Smoke test log
 
+## Developer retest · 2026-12-22 · task/qa-web-tagging
+
+Reproduced the five findings on the QA baseline `b412c86`. Offline retest used disposable queues and generated media with real FFmpeg, FFprobe, Mutagen, the default web runner and controlled stream sources.
+
+| ID | Verified result |
+|---|---|
+| QA-1 | Same-name one-second and twelve-second recordings retained their original bytes and tags. A source URL mismatch, manual edit or missing identity record blocked automatic reuse. A replacement after queueing failed the worker check. An unchanged download remained reusable after a successful tag write. |
+| QA-9, QA-16 | A partial web playlist recorded the actual folder and CSV path. Both success and failure rows were present. Disabling Save results produced no report. |
+| QA-10 | The web worker wrote explicit metadata and updated the report. An older pending job remained untouched. Prepare-only mode left its package pending. |
+| QA-14 | Both sequential write orders preserved the written title and state. Concurrent downloader and worker updates for 20 job IDs retained all 20 tagged rows. |
+
+Discovery passed 142 with 11 PowerShell skips. CLI subprocess passed 5/5. Smoke passed 5/9 with QA-2, QA-3, QA-4 and QA-6 outstanding. Workflows passed 20/23 with QA-11, QA-15 and QA-17 outstanding. Browser, live network and native Windows tests were not run in this pass. The new web worker handles only packages created by its job. Legacy packages lack the new digest check and should be reviewed before manual processing.
+
 ## Independent QA retest · 2026-12-22 · `950e7be`
 
 **Verified QA-7, QA-8, QA-12 and QA-13. QA-1 remains partially open.** Invalid files and wrong extensions no longer caused false completion in the original probes. Autotagging an existing MP3 by filename can still overwrite another recording's metadata.

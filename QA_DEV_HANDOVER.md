@@ -1,5 +1,11 @@
 # Developer handover · 2026-12-20
 
+## Developer update · 2026-12-22 · task/qa-web-tagging
+
+QA-1, QA-9, QA-10, QA-14 and QA-16 pass offline and are ready for independent retest. Commit `2990dbd` added identity checks before automatic web processing was enabled. See [the smoke log](QA_SMOKE.md) for results. For live QA, use a fresh destination first, then retry with the same queue directory. Check an older same-name file separately. With Autotag on, it should remain untouched and the item should fail if its identity cannot be verified.
+
+QA-11, QA-15 and QA-17 remain open in the workflow suite. QA-2 through QA-6 also remain open. No Windows launcher or installer changes.
+
 ## Independent QA update · 2026-12-22 · `950e7be`
 
 **Verified QA-7, QA-8, QA-12 and QA-13. Keep QA-1 open for existing recordings.** The original empty fragment and wrong-extension failures are fixed. The same-folder playlist retry produced six playable MP3s once the exact empty MP3 conflict was moved aside. The mixed live CSV batch correctly continued after a failed item. See [the retest log](QA_SMOKE.md) for reproduction steps.

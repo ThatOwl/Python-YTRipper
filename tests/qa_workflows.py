@@ -351,6 +351,33 @@ class WorkflowChecks(unittest.TestCase):
         self.assertEqual(len(self.queue.list_state_files("pending")), 0)
         self.assertEqual(EasyID3(path)["title"], ["Incoming"])
 
+    def test_web_worker_updates_partial_report_and_leaves_other_jobs_pending(self):
+        other = self.track("earlier.m4a")
+        other.title = "Earlier"
+        earlier = self.download.download_single(self.opts, self.root, video_obj=other)
+        before = earlier.output_path.read_bytes()
+        detail = self.web_playlist()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with Path(detail.summary.results_path).open(encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            if any(row["tag_state"] == "written" for row in rows):
+                break
+            time.sleep(0.05)
+        self.assertCountEqual([row["download_status"] for row in rows], ["downloaded", "download_failed"])
+        written, = [row for row in rows if row["tag_state"] == "written"]
+        self.assertEqual(written["written_title"], "Incoming")
+        self.assertEqual(self.queue.list_state_files("pending"), [earlier.tagging_package_path])
+        self.assertEqual(earlier.output_path.read_bytes(), before)
+
+    def test_web_prepare_only_without_report_keeps_package_pending(self):
+        self.opts.save_results = self.opts.autotag = False
+        self.opts.prepare_tagging = True
+        detail = self.web_playlist()
+        self.assertFalse(detail.summary.results_path)
+        self.assertFalse(list(self.root.rglob("*.csv")))
+        self.assertEqual(len(self.queue.list_state_files("pending")), 1)
+
     def test_web_restart_does_not_show_dead_job_as_running(self):
         self.web_service().job_store.save_detail(JobDetail(summary=JobSummary(
             job_id="interrupted", status="running", started_at="2026-01-01T00:00:00+00:00",
