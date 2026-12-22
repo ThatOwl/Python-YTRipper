@@ -1,5 +1,24 @@
 # Smoke test log
 
+## Developer retest · 2026-12-22 · task/qa-release-blockers
+
+Reproduced all eleven findings against the application at `9eaa596` using the recovery suite, the no-progress and 404 origin cases, and the isolated restart fixture. The two later documentation and tooling commits were present. Fixes are in `5673c22` and `c374220`. Keep the original QA evidence below as the baseline.
+
+| Finding | Developer verification |
+|---|---|
+| QA-18 | Missing digests now result in a skipped package available for manual review. The replacement recording retained all original bytes and tags. Existing packages never acquire evidence from their current destination. |
+| QA-19 | Empty-file cleanup rechecks the file under the publication lock. Delayed cleanup in another thread and another process preserved the winning MP3. Concurrent publication and link tests passed. |
+| QA-20, QA-26 | Ordinary byte-range transfers check the exact response size. Premature EOF consumed one GET on the stalled URL, down from nine. The next URL succeeded after five seconds. HTTP 404 failed after one GET. The separate SABR transport remains library-managed. |
+| QA-21 | CSV updates lock across read, merge, temporary write and atomic replacement. Simulated disk-full preserved the previous bytes. The 60-job thread and process stress tests passed. |
+| QA-22, QA-23 | A failed report write preserves the completed tag package and creates a report-only retry under failed. Requeueing it repaired the CSV with no tag writer call or media changes. Both worker claim orders passed. |
+| QA-24 | The local server stopped with one processing and one pending job. Both reached done automatically after restart. An active worker retained its claim in a concurrent resume probe. Recovery depends on the new stored package references and applies to completed web downloads with Autotag enabled. |
+| QA-25, QA-27 | Repeated playlist occurrences retained both rows. Two same-title CLI invocations within one second produced distinct CSVs. Batch items use one invocation ID. |
+| QA-28 | FFmpeg now decodes all audio and non-cover video streams before publication or reuse. All four damaged AAC cases failed safely in CLI and web. FFprobe plus decoding a generated ten-minute mono AAC recording took 0.62 s on this host. Video cost depends on codec, duration and resolution. |
+
+**Results.** Recovery passed 24/24 including three new probes. Controlled HTTP passed 15/15 with real delays in 108.41 s on the blocker changes. Restart passed 1/1. Discovery passed 147 with 11 PowerShell skips. CLI subprocess passed 5/5. Smoke remained 5/9 (QA-2, QA-3, QA-4, QA-6). Workflows remained 22/25 (QA-11, QA-15, QA-17).
+
+A fresh live download of the Big Buck Bunny fixture merged H.264 256×144 (634.57 s) and AAC (634.69 s) and passed full decode. The 403 scenarios were controlled. A failed audio transfer can still restart the video transfer within the shared three-attempt limit. Browser QA-5, the live six-track workflow, MusicBrainz enrichment and native Windows were not retested in this pass.
+
 ## Independent QA · 2026-12-22 · web tagging and retries
 
 **Hold release.** [The current developer handover](QA_DEV_HANDOVER.md) lists fixes and reproduction methods for QA-18 through QA-28. QA-1, QA-9, QA-10 and QA-14 are partially resolved. QA-16 is verified. Ordinary retries passed, with exceptions for no-progress transfers, cleanup races, damaged packets and a stream 404 policy question.

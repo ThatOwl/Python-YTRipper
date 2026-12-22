@@ -302,9 +302,9 @@ See `.vscode/launch.json` for local debug configurations.
 
 **HTTP 403 or an empty download**
 
-The CLI and Web UI try each item up to three times in total for HTTP 403, selected transient network errors, or an empty stream. Each retry waits five seconds, fetches fresh stream URLs and restarts the item, including both tracks for a video. Persistent failures appear once in the results. Playlists continue with the next item.
+The CLI and Web UI try each item up to three times in total for HTTP 403, selected transient network errors, or an empty stream. Each retry waits five seconds, fetches fresh stream URLs and restarts the item, including both tracks for a video. An ordinary stream HTTP 404 ends the attempt immediately. Persistent failures appear once in the results. Playlists continue with the next item.
 
-Failed transfers are discarded automatically. If an earlier run left a zero-byte file at the exact output path, retry the same download in the same folder. Cleanup leaves nonempty files, links and other extensions alone. If a nonempty file is damaged, move it aside or choose a fresh destination before retrying.
+FFmpeg decodes audio and video before the downloader accepts new or existing output. Validation can add time for long recordings. Failed transfers are discarded automatically. If an earlier run left a zero-byte file at the exact output path, retry the same download in the same folder. Cleanup leaves nonempty files, links and other extensions alone. If a nonempty file is damaged, move it aside or choose a fresh destination before retrying.
 
 **Issue: `ModuleNotFoundError`**
 

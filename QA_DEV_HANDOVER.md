@@ -1,5 +1,13 @@
 # Developer handover
 
+## Developer retest · 2026-12-22 · task/qa-release-blockers
+
+**Keep the release on hold pending independent verification.** The application revision to retest is `c374220415639223c64ec88e60101ddf74ce4c21`. It includes the five blocker fixes in `5673c22`. The branch starts at `task/branch-naming` commit `677579423bd8c5ab988b8d1ac48311b20e79cc2e`, which contains QA commit `9eaa596` and two documentation and tooling updates.
+
+QA-18 through QA-28 passed the relevant developer probes. [The smoke log](QA_SMOKE.md) records the changes and measured results. Please prioritize independent checks of the five release blockers, a multi-range live transfer, the web restart with a second worker active, and retrying an unwritable CSV after restoring access. Review the item-level tagging status in Job Detail. QA-26 now treats ordinary HTTP 404 responses as terminal.
+
+Older open findings remain QA-2 through QA-6, QA-11, QA-15 and QA-17. Interrupted download history (QA-15) is distinct from recovery of tagging for a completed download (QA-24). Keep native Windows testing separate.
+
 ## Independent QA · 2026-12-22 · `aec415c`
 
 **Hold release.** Fix the metadata overwrite, lost downloads, uncontrolled requests, report truncation and false media completion first. The live playlist completed through both interfaces. Controlled failure cases still put data at risk. [The smoke log](QA_SMOKE.md) records the environment, commands, measurements and live limitations. This assessment supersedes earlier handovers below.

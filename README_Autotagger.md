@@ -18,6 +18,12 @@ The current direction is to split autotagging into:
 
 The downloader should stay simple and fast. Expert controls, repairs, inspection, and operator workflows should gradually move into the standalone autotagging tool.
 
+## Recovering tag writes and reports
+
+Packages created before media digests were recorded are skipped for manual review. Requeueing an unverified package cannot establish the original file identity. For older files, use `scan-dir` and review the suggestions before running `apply-csv`.
+
+If a CSV update fails after a successful tag write, the original package remains in `done` and a report-only retry appears in `failed`. Restore write access to the report and its directory, then run `python3 source/run_tagging_worker.py retry-run --job-id <job-id>`. Keep the completed package until the retry succeeds. This retry uses its saved outcome and leaves the media untouched.
+
 ## Current Temporary State
 
 The subsystem is already usable in a temporary but real form.
