@@ -17,6 +17,7 @@ from mutagen.mp4 import MP4
 from tests.qa_smoke import audio, clip
 from application.download_job_service import DownloadJobService
 from application.download_orchestrator import DownloadOrchestrator
+from application.health_check_service import HealthCheckService
 from application.job_event_store import JobEventStore
 from application.job_store import JobStore
 from application.state_models import JobDetail, JobSummary
@@ -25,6 +26,7 @@ from autotagging.runtime_tagging.results_report import TaggingResultsReport
 from autotagging.runtime_tagging.worker import TaggingWorker
 from autotagging.standalone.local_directory import LocalDirectoryTagger
 from infrastructure.os_interactions import OSInteractions
+from utility import preferences
 from utility.utils import DownloadOptions
 
 
@@ -45,19 +47,19 @@ class WorkflowChecks(unittest.TestCase):
         )
         self.worker = TaggingWorker(queue_store=self.queue, musicbrainz_enricher=Mock())
 
-    def tone(self, name):
+    def tone(self, name, *, duration=1, frequency=440):
         if not shutil.which("ffmpeg"):
             self.skipTest("requires FFmpeg")
         path = self.root / name
         subprocess.run([
-            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1",
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency={frequency}:duration={duration}",
             "-metadata", "artist=Original", "-metadata", "title=Old", str(path),
         ], check=True)
         return path
 
-    def track(self):
+    def track(self, source_name="source.m4a"):
         stream = audio(96)
-        stream.download = Mock(return_value=str(self.tone("source.m4a")))
+        stream.download = Mock(return_value=str(self.tone(source_name)))
         item = clip(stream)
         item.metadata = {"music": {"artist": "Replacement", "song": "Incoming"}}
         return item
@@ -144,6 +146,34 @@ class WorkflowChecks(unittest.TestCase):
         self.assertEqual(dict(EasyID3(old)), {"artist": ["Original"], "title": ["Old"]})
         self.assertEqual(old.read_bytes(), before)
         self.assertFalse(result.success)
+
+    def test_existing_unrelated_recording_keeps_its_tags(self):
+        # A matching filename and compatible codec do not establish provenance.
+        for duration in (1, 12):
+            with self.subTest(existing_seconds=duration):
+                old = self.tone(f"Example {duration}.mp3", duration=duration, frequency=250)
+                before = old.read_bytes()
+                item = self.track(f"source-{duration}.m4a")
+                item.title = old.stem
+                item.length = 1
+                result = self.download.download_single(self.opts, self.root, video_obj=item)
+                self.worker.process_next_pending_package()
+                self.assertEqual(dict(EasyID3(old)), {"artist": ["Original"], "title": ["Old"]})
+                self.assertEqual(old.read_bytes(), before)
+                if duration == 12:
+                    self.assertFalse(result.success and result.output_path == old)
+
+    def test_health_flags_missing_ffprobe(self):
+        service = HealthCheckService(
+            which_fn=lambda name: None if name == "ffprobe" else str(self.root / name),
+            import_spec_fn=lambda name: object(),
+        )
+        with patch.object(preferences, "CONFIG_DIR", self.root / "config"), \
+             patch.object(preferences, "WEB_GUI_RUNTIME_DIR", self.root / "runtime"), \
+             patch.object(service.os, "read_preferences", return_value={"default_download_directory": str(self.root)}):
+            health = service.run_startup_checks()
+        self.assertFalse(health.ok)
+        self.assertIn("ffprobe", str([i.to_dict() for i in health.items if not i.ok]).lower())
 
     def test_retry_after_restoring_moved_media(self):
         result = self.download.download_single(self.opts, self.root, video_obj=self.track())

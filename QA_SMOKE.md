@@ -1,5 +1,47 @@
 # Smoke test log
 
+## Independent QA retest · 2026-12-22 · `950e7be`
+
+**Verified QA-7, QA-8, QA-12 and QA-13. QA-1 remains partially open.** Invalid files and wrong extensions no longer caused false completion in the original probes. Autotagging an existing MP3 by filename can still overwrite another recording's metadata.
+
+Tested an isolated archive of `task/qa-media-and-csv` with disposable media, settings and queues. Debian 13, Python 3.13.5, FFmpeg and FFprobe 7.1.6, pytubefix 11.4.0, FastAPI 0.168.4 and Playwright 1.66.1 with headless Chromium. No native Windows run in this pass.
+
+### Remaining risks
+
+| Finding | Reproduction and outcome | Acceptance check |
+|---|---|---|
+| QA-1 High, existing MP3 | Request a one-second 440 Hz clip with explicit metadata and an existing same-name 250 Hz MP3. Repeated with existing durations of 1 and 12 seconds. Both transfers were skipped. After processing the queue, artist/title changed from Original / Old to Replacement / Incoming. | Reject materially longer duplicates as well as short ones. [Duration validation](source/infrastructure/media_assembler.py#L155) only checks a lower bound. Before [queuing an existing file](source/application/download_orchestrator.py#L299) for automatic edits, require evidence of the same source or explicit user approval. Preserve existing metadata when identity is ambiguous. |
+| QA-17 Medium, new dependency | With FFmpeg on PATH and FFprobe absent, Health still reported 5/5. A generated audio conversion then failed at verification with a missing executable. No MP3 was published and no tagging package was queued. | [Startup checks](source/application/health_check_service.py#L37) should flag FFprobe explicitly. The current [healthy fixture](tests/test_health_check_service.py#L31) only supplies FFmpeg. |
+
+### Live and offline checks
+
+| Scenario and expectation | Result |
+|---|---|
+| Inspect the six-track playlist in Chromium. Use MP3, 48k, no date prefix, Autotag and Save results. Put a zero-byte MP3 at item 2's exact target and an empty same-stem M4A beside item 3's intended MP3. Expect no false success. | Correct partial state after reload. Four successes, two failures. Item 2 reported empty media, item 3 exhausted network retries. Both seeded files remained empty. Only four packages queued. No web CSV appeared. |
+| CLI retry in the same folder, keeping both conflicts. Expect the UI and CLI to agree and only successful items to queue. | Exit 1. Four verified matches, two failures, four packages. The six-row CSV recorded the correct statuses, no path or job ID for failures. |
+| Move only the empty MP3 aside and retry. Leave the unrelated M4A in place. | Exit 0. Six successes in the CSV and six matching package IDs. The four previous MP3s stayed byte-identical across both retries. All six fully decoded at 48 kbps. The zero-byte M4A was preserved and no staging directory remained. |
+| Restart the server and resubmit the same playlist through Chromium with all six files present. Expect verified reuse, persisted history, results and automatic tags. | Six verified duplicates, no file changes. Reload showed both completed (6/6) and earlier partial (4 successes, 2 failures) jobs. QA-9, QA-10 and QA-16 reproduced on both jobs. Only the two CLI CSVs existed. Both web summaries had blank result and playlist paths. All ten web autotag packages remained pending, separate from ten CLI prepare-only packages. |
+| QA-8 mixed live CSV, UTF-8 BOM, quoted fields, output path containing a comma, unavailable URL first. Expect processing to continue and the exit code to reflect partial failure. | Exit 1. Two rows, one failure and one fully decoded MP3 under `Music, New`. |
+| QA-7 pass a download report to `apply-csv`. QA-12/13 scan an empty MP3 and explicitly submit empty and missing files for writing. | Wrong report rejected byte-for-byte unchanged, exit 1. No scan suggestion for the empty file. Explicit writes returned `empty_source` and `source_not_found`, exit 1. Neither target was written. |
+
+To repeat the live CLI checks after the web job, use the same output directory and playlist folder `UAF ost (starsector mod)`. The conflict was `neutral market starsector UAF mod ost.mp3`. Item 3's M4A used the title's double space after “market”. Use disposable files only. Network failures are variable.
+
+```bash
+./start_w_args.sh 'https://www.youtube.com/playlist?list=PLK-wX9rC-lPPgFaXPQuyVX-WfW8EWHA_3' \
+  -o web-mix -nd true -a true -a3 true -au 48k -sr true -at false --prepare-tagging true
+./start_w_args.sh -f mix.csv
+```
+
+The batch input used the following rows.
+
+```csv
+"params: -o ""Music, New"" -a true -a3 true -sr true -at false -au 48k"
+"https://youtu.be/BaW_jenozKc","Unavailable, first"
+"https://youtube.com/watch?v=-RFEfW8pavY","Available, second"
+```
+
+Discovery passed 141 of 152 with 11 PowerShell skips. CLI subprocess tests passed 5/5. Smoke passed 5/9. The original workflows passed 11/17. The expanded [workflows](tests/qa_workflows.py) passed 11/19, including two new failing methods for QA-1 and QA-17. Both duration subcases failed. The browser race probe still reproduced QA-5. QA-14 still failed specifically when the worker finished first.
+
 ## Developer retest · 2026-12-22 · task/qa-media-and-csv
 
 Reproduced QA-1, QA-7, QA-8, QA-12 and QA-13 before editing. All five now pass their offline regression probes. Historical observations below describe earlier revisions.

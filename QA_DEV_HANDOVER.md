@@ -1,5 +1,21 @@
 # Developer handover · 2026-12-20
 
+## Independent QA update · 2026-12-22 · `950e7be`
+
+**Verified QA-7, QA-8, QA-12 and QA-13. Keep QA-1 open for existing recordings.** The original empty fragment and wrong-extension failures are fixed. The same-folder playlist retry produced six playable MP3s once the exact empty MP3 conflict was moved aside. The mixed live CSV batch correctly continued after a failed item. See [the retest log](QA_SMOKE.md) for reproduction steps.
+
+Before enabling automatic web tagging, protect ambiguous existing files. A one-second request reused unrelated one-second and twelve-second MP3s. Both lost their prior artist and title when the worker ran. A duration upper bound helps with the longer file. Equal duration still needs source evidence or a safe fallback that leaves existing metadata alone.
+
+**QA-17 Medium** — Health reported 5/5 without FFprobe and conversion failed at verification. Include FFprobe in the dependency checks. Reproduce both open issues with the new probes.
+
+```bash
+python -m unittest -v \
+  tests.qa_workflows.WorkflowChecks.test_existing_unrelated_recording_keeps_its_tags \
+  tests.qa_workflows.WorkflowChecks.test_health_flags_missing_ffprobe
+```
+
+Next web group confirmed. Chromium displayed accurate partial and completed job counts across a restart. Neither job produced a CSV (QA-9) or recorded the playlist directory (QA-16). All ten web packages stayed pending (QA-10). The worker-first report ordering test still loses tag details (QA-14). The late URL inspection race (QA-5) also reproduced.
+
 ## Developer update · 2026-12-22
 
 On `task/qa-media-and-csv`, QA-1, QA-7, QA-8, QA-12 and QA-13 are fixed in offline tests and ready for QA retest. See [the updated smoke log](QA_SMOKE.md) for coverage and outstanding live checks. Next priorities are web playlist reporting, automatic tagging and report ordering (QA-9, QA-10, QA-14, QA-16). Windows work remains separate.
