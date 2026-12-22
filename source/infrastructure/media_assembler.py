@@ -152,8 +152,8 @@ class MediaAssembler:
                    if not stream.get("disposition", {}).get("attached_pic")
                    and int(stream.get("nb_read_packets", 0)) > 0}
         fmt = info["format"]
-        if result.stderr or (duration and float(fmt.get("duration", 0)) < duration - 2):
-            raise ValueError(f"Incomplete media: {path}")
+        if result.stderr or (duration and abs(float(fmt.get("duration", 0)) - float(duration)) > 2):
+            raise ValueError(f"Incomplete or mismatched media: {path}")
         if audio_only:
             valid = "audio" in streams and "video" not in streams
         else:

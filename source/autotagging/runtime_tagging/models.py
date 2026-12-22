@@ -36,6 +36,7 @@ class TaggingPackage:
     download_options: dict[str, Any] = field(default_factory=dict)
     result_report: dict[str, Any] = field(default_factory=dict)
     normalization: dict[str, Any] = field(default_factory=dict)
+    media_sha256: str = ""
     lifecycle: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

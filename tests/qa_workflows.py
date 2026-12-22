@@ -136,6 +136,31 @@ class WorkflowChecks(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"unrelated data")
         self.assertFalse(self.queue.list_state_files("pending"))
 
+    def test_duplicate_after_tag_write_requires_original_url_and_bytes(self):
+        item = self.track()
+        result = self.download.download_single(self.opts, self.root, video_obj=item)
+        self.assertTrue(self.worker.process_next_pending_package())
+        before = result.output_path.read_bytes()
+        other = clip()
+        other.watch_url = "https://youtu.be/BaW_jenozKc"
+        self.assertFalse(self.download.download_single(self.opts, self.root, video_obj=other).success)
+        self.assertFalse(self.queue.list_state_files("pending"))
+        self.assertTrue(self.download.download_single(self.opts, self.root, video_obj=item).success)
+        self.assertEqual(result.output_path.read_bytes(), before)
+        tags = EasyID3(result.output_path)
+        tags["title"] = ["Manual change"]
+        tags.save()
+        self.assertFalse(self.download.download_single(self.opts, self.root, video_obj=item).success)
+
+    def test_replaced_audio_is_not_tagged_by_pending_worker(self):
+        result = self.download.download_single(self.opts, self.root, video_obj=self.track())
+        replacement = self.tone("replacement.mp3")
+        before = replacement.read_bytes()
+        replacement.replace(result.output_path)
+        self.worker.process_next_pending_package()
+        self.assertEqual(result.output_path.read_bytes(), before)
+        self.assertEqual(len(self.queue.list_state_files("failed")), 1)
+
     def test_video_request_leaves_existing_audio_alone(self):
         old = self.tone("Example.mp3")
         before = old.read_bytes()

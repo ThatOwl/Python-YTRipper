@@ -18,6 +18,7 @@ from utility.utils import (
     StreamInfo,
     sanitize_filename,
 )
+from autotagging.runtime_tagging.media_identity import media_digest, remember_download, verified_digest
 from autotagging.runtime_tagging.package_builder import TaggingPackageBuilder, TaggingQueueStore
 from application.media_info_service import MediaInfoService
 from infrastructure.media_assembler import MediaAssembler
@@ -245,7 +246,7 @@ class DownloadOrchestrator:
                     destination.unlink()
                     raise
 
-    def _stage_download(self, video_obj, target: Path, options: DownloadOptions, duration) -> Path:
+    def _stage_download(self, video_obj, target: Path, options: DownloadOptions, duration) -> tuple[Path, str]:
         # Keep stream names and assembler scratch files isolated from existing media.
         target.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=target.parent, prefix=".ytripper-") as tmp:
@@ -259,6 +260,7 @@ class DownloadOrchestrator:
             )
             if separate_audio:
                 self.media_assembler.verify_output(separate_audio, audio_only=True, raw=True, duration=duration)
+            digest = media_digest(primary)
             destination = target.parent / primary.name
             self._publish(primary, destination)
             if separate_audio:
@@ -267,7 +269,7 @@ class DownloadOrchestrator:
                 except OSError:
                     destination.unlink()
                     raise
-            return destination
+            return destination, digest
 
     def download_single(
         self,
@@ -299,16 +301,24 @@ class DownloadOrchestrator:
 
         try:
             duration = getattr(video_obj, "length", None)
+            digest = ""
             if not options.donotconvert and target_file.exists():
                 self.media_assembler.verify_output(
                     target_file, audio_only=options.audio_only, raw=False, duration=duration,
                 )
+                if options.autotag:
+                    digest = verified_digest(self.tagging_queue_store.base_dir, target_file, video_url)
                 final_path = target_file
                 logger.info("Skipping verified output: %s", final_path)
             else:
-                final_path = self._stage_download(video_obj, target_file, options, duration)
+                final_path, digest = self._stage_download(video_obj, target_file, options, duration)
+                try:
+                    remember_download(self.tagging_queue_store.base_dir, final_path, video_url, digest)
+                except OSError as exc:
+                    logger.warning("Cannot record source for future duplicate checks: %s", exc)
 
             tagging_info = self._prepare_tagging_package(
+                digest=digest,
                 final_path=final_path,
                 download_dir=download_dir,
                 video_obj=video_obj,
@@ -356,6 +366,7 @@ class DownloadOrchestrator:
     def _prepare_tagging_package(
         self,
         *,
+        digest: str,
         final_path: Path,
         download_dir: Path,
         video_obj: ptf.YouTube,
@@ -386,6 +397,8 @@ class DownloadOrchestrator:
                 playlist_title=playlist_title,
                 result_report_path=results_report_path,
             )
+            if options.autotag:
+                package.media_sha256 = digest
             package_path = self.tagging_queue_store.write_pending_package(package)
             logger.info("Prepared tagging package: %s", package_path)
             return {
