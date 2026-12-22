@@ -1,5 +1,61 @@
 # Smoke test log
 
+## Independent QA · 2026-12-22 · release blocker retest
+
+**HOLD.** All eleven original QA-18 through QA-28 cases passed. Two additional controlled checks demonstrated data loss during a media replacement and a CSV retry. See [the handover](QA_DEV_HANDOVER.md) for QA-29 through QA-36 and proposed acceptance checks.
+
+Tested `task/qa-release-blockers` at `4ac3b3af9288bf0bd6d2af467b367dc5e3801b22` on `qa/release-blocker-retest`. Application revision `c374220415639223c64ec88e60101ddf74ce4c21` includes `5673c22`. The diff from `c374220` to `4ac3b3a` is documentation only. Used disposable archives with isolated HOME, media, settings, queues, web state and download roots. No application changes, credentials or persistent authentication.
+
+**Environment.** Debian 13.5 Linux x86_64, Python 3.13.5, FFmpeg and FFprobe 7.1.6-0+deb13u1. Python package freeze unchanged from the previous independent pass. pytubefix 11.4.0, pytube 16.2.1, ffmpeg-python 0.2.0, mutagen 1.48.1, musicbrainzngs 0.7.1, requests 2.34.2, urllib3 2.8.1, FastAPI 0.168.4, Starlette 1.11.2, Uvicorn 0.58.0, httpx 0.29.0, Pydantic 2.14.4, Playwright 1.66.1, Chromium headless shell 161.0.8219.4 build 1260. PowerShell unavailable. No native Windows testing.
+
+### Independent runs
+
+Run each command separately from the QA checkout with an activated disposable environment. Discovery installs media stubs. The new suite also needs a non-root POSIX account for permission checks, loopback networking and FFmpeg.
+
+```bash
+python -m unittest discover -s tests -t . -p 'test*.py' -v
+python -m unittest tests.main_io_test -v
+python -m unittest tests.qa_smoke -v
+python -m unittest tests.qa_workflows -v
+python -m unittest tests.qa_browser -v
+python -m unittest tests.qa_recovery -v
+python -m unittest tests.qa_retry_http -v
+python -m unittest tests.qa_web_shutdown -v
+python -m unittest tests.qa_release_retest -v
+```
+
+| Suite | Outcome | Scope |
+|---|---|---|
+| Discovery and CLI | 147 passed, 11 PowerShell skips out of 158. CLI 5/5. | Matched developer totals. |
+| Smoke, workflows, browser | 5/9, 22/25 and 0/1 | QA-2, QA-3, QA-4 and QA-6 reproduced in selection. QA-11 malformed history, QA-15 interrupted download and QA-17 missing FFprobe reproduced. QA-5 left Start disabled for a newer valid URL. |
+| Recovery | 24/24 | Legacy package, concurrent publication, damaged AAC, worker claims, report locking, write ordering and duplicate rows. |
+| HTTP and shutdown | 15/15 subcases in 109.637 s and 1/1 restart | Real waits, real loopback requests, actual server processes. |
+| [Additional checks](tests/qa_release_retest.py) | 4/12 methods passed in 22.651 s | Eight failing methods produced nine assertion failures because QA-29 exercises two replacement timings. QA-29 through QA-36 have dedicated probes. |
+
+### Controlled checks
+
+| ID and scenario | Expected and observed |
+|---|---|
+| QA-18 · legacy package with no digest | Automatic writes skipped, original bytes retained, manual review recorded. Job Detail still obscures this outcome (QA-33). |
+| QA-19 · stale empty-file cleanup | Both delayed thread and separate process preserved the winner. Links, corrupt targets and simultaneous publication checks passed. |
+| QA-20 and QA-26 · ordinary HTTP downloads | The stalled response now made one GET before URL refresh. A stream 404 made one GET and failed immediately. Ordinary 403s used one GET per attempt with a maximum of three attempts. Attempt gaps were 5.001–5.008 s for immediate failures and 10.004 s including socket timeout. Two failed audio attempts still caused three video transfers. SABR was outside this range test. |
+| QA-20 · failure after a complete first range | Added a valid free-space box to an M4A. Serve 9 MiB, then send only 18,763 of the last 18,764 bytes. A new URL succeeded after 5.020 s. Persistent truncation stopped at three attempts with gaps of 5.011 and 5.020 s. Each attempt issued exactly two GETs. No staging debris, published failure or extra package. Successful output decoded. |
+| QA-21 · report failure | Original disk-full test preserved the report. Separately denied replacement after the temporary CSV was written. Old bytes survived, no temporary file remained and report-only retry succeeded. Both 60-job concurrent writer checks passed. |
+| QA-22 · real permission failure | Set a web report to 0400. The worker wrote the MP3 and Job Detail showed “report update failed”. Restore 0600 and run `python source/run_tagging_worker.py retry-run --queue-dir QUEUE --job-id TAG_ID`. One written row, no failed marker, unchanged tagged bytes. See QA-30 through QA-32 for unresolved retry cases. |
+| QA-23 and QA-24 · competing workers and restart | Both claim orders passed. A server shutdown with one processing and one pending package recovered to two done automatically. Separately started a new Uvicorn process against saved job details with an active standalone claim. Its API showed processing, then both done. Both real titles matched the CSV and the unrelated pending recording stayed byte-identical. An interruption after media modification still gives a misleading failure (QA-35). |
+| QA-25 and QA-27 · occurrence and filename collisions | Repeated untagged items kept two rows. Same-second same-title CLI invocations produced unique reports. With explicit tags enabled, duplicate rows survived but the second package failed (QA-34). |
+| QA-28 · corrupt media | A damaged middle AAC packet in an otherwise valid M4A failed verification on fresh transfer and reuse in CLI and web. Existing bytes survived. No false completion or package. |
+
+### Live YouTube, CLI and Chromium
+
+Repeated [the six-track playlist](https://www.youtube.com/playlist?list=PLK-wX9rC-lPPgFaXPQuyVX-WfW8EWHA_3) using the exact seeds and commands in the previous independent pass below. Used MP3 at 48 kbps, no date prefix, Autotag and Save results. For multi-range coverage used `-r 360p` on the same Big Buck Bunny video. A temporary wrapper around the CLI entry point recorded range offsets, itags and lengths without retaining stream URLs.
+
+- Chromium job `ef6882f7` started with no separate worker and recovered the empty exact MP3. The other empty M4A remained zero bytes. CLI then verified and reused 6/6 in the same queue with exit 0. Restarted Chromium job `39136efa` also completed 6/6. Reload and restart retained job details and the actual directory. All six SHA-256 values stayed unchanged. Three reports contained six unique package IDs each. URLs, paths, digests and tag states matched persisted details and queue results.
+- Live enrichment remained blocked. Of these 18 packages, 17 recorded MusicBrainz HTTP 503 and one recorded a network-unreachable error. All 18 tag states were skipped. Chromium displayed pending and processing, then “Tagging done” for skipped tracks (QA-33). Explicit music fixtures verified actual writes independently.
+- The live video used itag 134 ranges 0–9,437,183, 9,437,184–18,874,367 and 18,874,368–19,844,233 plus itag 139 audio 0–3,871,020. All returned the expected sizes. The merged H.264 640×360 30 fps (634.567 s) and AAC (634.694 s) and six MP3s passed `ffmpeg -v error -xerror -i FILE -map 0 -f null -`. No live 403 occurred.
+- A second disposable checkout with fresh queue and both seeds completed a first CLI download 6/6 with exit 0. Six MP3s decoded, the empty M4A survived, six rows matched package digests and states, and no staging directories remained. These six enrichment attempts recorded five HTTP 503s and one network-unreachable error. Across four runs there were 24 skipped packages.
+- **QA-36.** On the same-queue CLI run there were 136.913 s between verifying item six and preparing its package. On the fresh CLI run 136.497 s elapsed between saving its audio and preparing the package. Python stack samples taken 50, 100 and 150 seconds after starting the fresh run all showed `_build_source_snapshot → captions → watch_html` waiting in the network connection. Both calls eventually returned. This delay was outside the media transfer retry loop. A controlled caption timeout produced a playable file with `queue_failed` despite available explicit music metadata.
+
 ## Developer retest · 2026-12-22 · task/qa-release-blockers
 
 Reproduced all eleven findings against the application at `9eaa596` using the recovery suite, the no-progress and 404 origin cases, and the isolated restart fixture. The two later documentation and tooling commits were present. Fixes are in `5673c22` and `c374220`. Keep the original QA evidence below as the baseline.

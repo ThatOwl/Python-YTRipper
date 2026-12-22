@@ -1,5 +1,34 @@
 # Developer handover
 
+## Independent QA · 2026-12-22 · `4ac3b3a`
+
+**HOLD for QA-29 and QA-30.** The original QA-18 through QA-28 reproductions all pass at `task/qa-release-blockers` commit `4ac3b3af9288bf0bd6d2af467b367dc5e3801b22`. The two data loss cases below involve replacements at later points in the workflow. [The independent smoke log](QA_SMOKE.md) supersedes the earlier release assessments. New IDs describe observations at this revision without assuming when they first appeared.
+
+Run `python -m unittest tests.qa_release_retest -v` separately from discovery. To isolate one method, run `python -m unittest -v tests.qa_release_retest.ReleaseRetest.test_retry_preserves_replacement_csv` with the desired method name from [the new suite](tests/qa_release_retest.py). The HTTP and restart cases need loopback access. The permission cases use a non-root POSIX account.
+
+### High priority · prevent data loss
+
+**QA-29 · Metadata written to a replacement during worker processing.** In `test_replace_during_tagging`, the recording changes after the [worker's digest comparison](source/autotagging/runtime_tagging/worker.py#L388). In one interleaving, replacing the MP3 just before the real writer opens it overwrites the new owner's title immediately. In the other, replacing it after the writer returns but before the digest refresh binds the new recording to the old URL. The next duplicate download is accepted and changes the title. Both probes use controlled timing, real files, Mutagen and the normal queue.
+
+Keep the verified recording, the write and the post-write identity tied to the same file. A pathname can refer to another file after validation. Ensure the worker cannot refresh identity for a replacement. Check both interleavings, preserve the replacement byte-for-byte, and retain legitimate duplicate handling. QA-18's missing-digest guard and the pre-processing replacement check both passed.
+
+**QA-30 · Report-only retry overwrites an unrelated CSV.** In `test_retry_preserves_replacement_csv`, make the original results CSV read-only while tagging, then replace it with a writable catalogue CSV. Run the documented `retry-run --job-id` command. [The report editor](source/autotagging/runtime_tagging/results_report.py#L93) accepts the other schema and publishes a normalized results file. The catalogue columns and values disappear. Atomic replacement protects against a failed write but still commits the wrong content here.
+
+Validate report identity and schema before merging into an existing file. Preserve unrelated contents, keep the retry actionable and return a failure. Include an unrelated valid results CSV in follow-up tests. Preserve worker-first creation for a new report and existing concurrent writer guarantees.
+
+### Medium priority · recovery and accurate outcomes
+
+| ID and failing method | Observed behavior and acceptance check |
+|---|---|
+| QA-31 · `test_retry_while_still_read_only_fails_in_shell` | [retry-run](source/autotagging/standalone/app.py#L239) exits 0 with final_state failed and a marker still in failed. Propagate a failed retry to the shell, including mixed results. The same command succeeded after restoring permissions. |
+| QA-32 · `test_report_retry_after_done_retention` | [Retention](source/autotagging/runtime_tagging/worker.py#L419) prunes the done package after seven days while its report-only marker can live for 30. Simulating eight days leaves a retry without the required payload and a blank CSV state. Retain the dependency or store enough immutable report data for independent replay. |
+| QA-33 · `test_skipped_legacy_item_has_visible_review_status` | [Job Detail](source/application/download_job_service.py#L155) displays the queue folder. A legacy package requiring review and all 18 skipped live packages appeared as “Tagging done”. Surface the stored outcome and review reason, keeping download completion separate. |
+| QA-34 · `test_identical_playlist_entries_share_tag_outcome` | Two occurrences of the same URL with explicit music metadata have two successful downloads and two report rows. The first write changes the digest, so the second package fails as changed media. Share or reconcile the verified result for identical occurrences without weakening protection for different URLs, manual edits or replacements. |
+| QA-35 · `test_interruption_after_tag_write_before_queue_save` | Interrupt after the worker writes the title and refreshes identity, before it saves the written state. Restart preserves the updated media but marks the job failed with “Media changed since download”. Persist enough evidence to reconcile the outcome, or explicitly require review when ambiguous. Never blindly repeat the write. |
+| QA-36 · `test_optional_caption_timeout_keeps_explicit_music_metadata` | A [source snapshot](source/autotagging/runtime_tagging/package_builder.py#L105) reads captions synchronously. An optional timeout drops the whole package even with explicit artist and song data. The live CLI also paused after media verification. Bound optional lookups, retain available fields, and allow the remaining playlist and report to finish. |
+
+**Earlier findings.** QA-2 through QA-6, QA-11, QA-15 and QA-17 still reproduce. QA-19, QA-20, QA-21, QA-23, QA-25, QA-26, QA-27 and QA-28 are verified for their reported scenarios. QA-18 is verified for legacy write safety. QA-22 and QA-24 are partially resolved across the expanded recovery scenarios. The live MusicBrainz success path remains blocked. [Native Windows QA](QA_WINDOWS.md) remains separate.
+
 ## Developer retest · 2026-12-22 · task/qa-release-blockers
 
 **Keep the release on hold pending independent verification.** The application revision to retest is `c374220415639223c64ec88e60101ddf74ce4c21`. It includes the five blocker fixes in `5673c22`. The branch starts at `task/branch-naming` commit `677579423bd8c5ab988b8d1ac48311b20e79cc2e`, which contains QA commit `9eaa596` and two documentation and tooling updates.
