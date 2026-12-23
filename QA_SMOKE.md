@@ -1,5 +1,70 @@
 # Smoke test log
 
+## Independent QA · 2026-12-23 · tagging integrity
+
+**QA-29 through QA-36 verified for their original scenarios. Recommend HOLD for QA-37.** Two additional controlled probes found a concurrent in-place media overwrite and loss of a conflicting CSV row. [The developer handover](QA_DEV_HANDOVER.md) includes reproductions and acceptance checks for QA-37 and QA-38.
+
+QA branch `qa/media-and-report-safety` starts at `task/tagging-integrity` commit `a89fdd009ef5cbbec3b15143e57c3bd6d255c3cd`. Application revision `89d387185c182186d7c1df3234b35be5be362ffc` includes `cc06dc4`. Only documentation changed between that application revision and the tested tip. Tests ran against an archive with a disposable HOME, runtime, queues, settings, media and download roots. Original assertions and application files are unchanged.
+
+**Environment.** Debian 13.5 Linux x86_64, Python 3.13.5, FFmpeg and FFprobe 7.1.6-0+deb13u1, pytubefix 11.4.0, pytube 16.2.1, ffmpeg-python 0.2.0, Mutagen 1.48.1, musicbrainzngs 0.7.1, requests 2.34.2, urllib3 2.8.1, FastAPI 0.168.4, Starlette 1.11.2, Uvicorn 0.58.0, Pydantic 2.14.4, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell 161.0.8219.4. No native Windows run. PowerShell was unavailable.
+
+### Results and reproduction
+
+Run each command in its own Python process because discovery installs media stubs. The permission probes require a non-root POSIX account. The browser and network probes require Chromium and loopback access.
+
+```bash
+python -m unittest discover -s tests -t . -p 'test*.py' -v
+python -m unittest tests.main_io_test -v
+python -m unittest tests.qa_smoke -v
+python -m unittest tests.qa_workflows -v
+python -m unittest tests.qa_browser -v
+python -m unittest tests.qa_recovery -v
+python -m unittest tests.qa_retry_http -v
+python -m unittest tests.qa_release_retest -v
+python -m unittest tests.qa_web_shutdown -v
+python -m unittest tests.qa_tagging_integrity -v
+```
+
+| Suite | Independent result | Interpretation |
+|---|---|---|
+| Discovery and CLI | 148 passed and 11 PowerShell skips out of 159. CLI 5/5. | Matched developer baseline. |
+| Smoke, workflows, browser | 5/9, 22/25 and 0/1 | QA-2, QA-3, QA-4 and QA-6 reproduced in stream selection. QA-11 malformed history, QA-15 interrupted downloads, QA-17 absent FFprobe and QA-5 delayed inspection remain open. |
+| Recovery and expanded release retest | 24/24 and 16/16 | All previous integrity and recovery reproductions passed. |
+| Controlled HTTP | 15/15 subcases in 109.189 s | Real loopback requests and waits. A persistent 403 stopped after three attempts. A stalled body triggered refresh after one GET. A 404 failed immediately. Audio retries can still retransfer video. |
+| Uvicorn restart | 1/1 | One processing and one pending became two done automatically. The separate active-claim restart also passed in the release suite. |
+| [Additional integrity checks](tests/qa_tagging_integrity.py) | 5/7 methods passed | Three assertions failed across two methods. Both copy timings failed under QA-37. A conflicting duplicate report ID failed under QA-38. |
+
+### Controlled evidence
+
+| ID | Setup, expectation and observed result |
+|---|---|
+| QA-29 | Replace the MP3 by rename before and after the writer call to test file identity. Both replacements retained the curated tags and original bytes. Neither was accepted on retry. |
+| QA-30 | Replace the report with a catalogue or a valid results CSV from another job. Both survived byte-for-byte. Keeping the same job ID but changing either the URL or output path also blocked replay, returned 1 and left the marker available. |
+| QA-31 | Retry a still-read-only CSV and a mixed session with one missing row. Both returned 1. The mixed retry updated only the valid job and retained the other marker. Restoring access to an intact CSV allowed replay with unchanged media. |
+| QA-32 | Age a completed package eight days. Retention protected it with the report marker in failed, pending and processing. Replay repaired the CSV, preserved media and allowed the next retention pass to prune the expired package. |
+| QA-33 | Drive a real local Uvicorn instance in Chromium. A digestless package showed skipped and the missing-digest reason. Interrupted work showed review and “Manual review required”. A successful edit showed done and “Tags written”. All three remained visible after reload. |
+| QA-34 | Submit the same item three times through the web service. Process the three packages concurrently, once with MP3 and again with M4A. Each format produced one Mutagen call, three distinct written rows, the expected title and a fully decodable recording. |
+| QA-35 | Interruption after identity refresh recovered the written result. Interrupting before the saved outcome or changing the receipt's session produced review. No repeat edit occurred. |
+| QA-36 | A throwing optional caption property no longer prevents explicit music metadata writes. See live timings below. |
+| QA-37 | Copy a different MP3 onto the same inode. A copy before processing was refused safely. Copies timed after input verification or before the output digest led to an immediate or subsequent wrong-file title change. |
+| QA-38 | Introduce two rows with one nonempty job ID and different URLs. With the matching original last, report-only retry returned 0 and discarded the first row. With the conflicting row last, retry correctly exited 1 and preserved both rows. |
+
+### Live playlist and preparation timing
+
+Used [the six-track UAF playlist](https://www.youtube.com/playlist?list=PLK-wX9rC-lPPgFaXPQuyVX-WfW8EWHA_3), MP3 audio only, 48 kbps, no date prefix, Autotag and Save results. Seeded an exact empty `neutral market starsector UAF mod ost.mp3` and an unrelated empty `friendly market  starsector UAF mod ost.m4a` in each fresh playlist folder. Started Chromium against Uvicorn without a separate worker. Repeated in the CLI using `-nd true -a true -a3 true -au 48k -sr true -at true` in a fresh destination and then the browser destination using the same queue.
+
+| Run | Outcome | Per-item preparation |
+|---|---|---|
+| Chromium job `6b28b56b` | 6/6 completed. Reloaded detail matched the real directory, report and skipped reasons. | 0.745–0.959 ms |
+| Fresh CLI | Exit 0, 6/6 completed. | 0.693–0.949 ms |
+| CLI reuse of web files | Exit 0, 6/6 completed. All original six hashes unchanged. | 0.758–0.946 ms |
+
+A temporary wrapper timed only `DownloadOrchestrator._prepare_tagging_package` with `time.perf_counter`. A Python audit hook counted `urllib.Request`, `http.client.send` and `socket.connect` events on the calling thread. Zero such events occurred in 18 calls. Timings exclude transfer, decoding, worker execution and enrichment. The previous 137-second pause did not recur.
+
+All 12 MP3s passed full FFmpeg decoding. Both seeded M4As remained empty. No staging debris remained. Three six-row reports had 18 distinct job IDs, with matching package paths, digests and states. No live 403 occurred.
+
+**Live enrichment remains unverified.** All 18 tag writes were skipped. MusicBrainz returned 16 HTTP 503 errors, one connection EOF and one no-match result. Separate live queries with generated media for Queen and The Beatles returned HTTP 503 and a timeout respectively. Actual writes were verified with explicit fixtures.
+
 ## Developer retest · 2026-12-23 · task/tagging-integrity
 
 Reproduced QA-29 through QA-36 at `66548fc` and retested the application at `89d3871`. The table records developer checks ahead of independent verification.

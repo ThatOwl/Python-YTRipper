@@ -1,5 +1,36 @@
 # Developer handover
 
+## Independent QA · 2026-12-23 · `a89fdd0`
+
+**Recommend HOLD for QA-37.** QA-29 through QA-36 passed their original reproductions on `task/tagging-integrity` at `a89fdd009ef5cbbec3b15143e57c3bd6d255c3cd`. The two additional failures below require an external edit or an ambiguous report. Ordinary downloads, same-path replacements by rename, concurrent duplicate tagging and normal report recovery passed. See [the latest smoke log](QA_SMOKE.md) for all suites, live measurements and coverage limits. This assessment supersedes earlier recommendations.
+
+### QA-37 · High · concurrent in-place copy can receive the previous recording's tags
+
+Reproduce with [test_in_place_copy_during_tagging](tests/qa_tagging_integrity.py#L143). Start with an automatically queued MP3 and a different two-second MP3 with title Mine. Copy the latter over the destination with `shutil.copyfile`, which preserves the destination inode. The test synchronizes this external edit at two points around the real Mutagen call.
+
+- **Control** — Copying before the worker processes the package is safe. The old digest fails, the new bytes survive and automatic reuse is refused. Replacing the path by rename during the write also passed the original QA-29 tests.
+- **Immediately before writing** — After the [worker's input digest check](source/autotagging/runtime_tagging/worker.py#L403), an in-place copy changes the bytes behind the verified handle. The writer changes the replacement's title immediately.
+- **Immediately after writing** — The replacement initially retains Mine. [The output digest](source/autotagging/runtime_tagging/worker.py#L420) binds the copied recording to the original URL. Repeating the original download succeeds and changes the title.
+
+The directory lock coordinates cooperating processes. A separate copier can change contents while the descriptor still identifies the same file. Investigate editing a private verified copy and checking the original again before publishing. Derive the new receipt from the worker's own output. Verify the replacement stays byte-identical in both tests and a subsequent automatic download cannot reuse it. Keep the existing rename and duplicate tests passing. The forced timing demonstrates a possible race, with no frequency estimate for real users.
+
+### QA-38 · Medium · report replay silently drops a conflicting row
+
+Reproduce with [test_retry_rejects_ambiguous_duplicate_job_id](tests/qa_tagging_integrity.py#L79). Make a web report read-only during tagging, restore permissions and insert a conflicting row before the original, using the same nonempty job ID and a different video URL. Run `retry-run --job-id`. The command exits 0 and two rows become one. [Report indexing](source/autotagging/runtime_tagging/results_report.py#L120) collapses the rows before replay checks the surviving identity.
+
+With the conflicting row last, the same retry safely exited 1 and preserved both rows. Reject ambiguous nonempty job IDs before indexing any existing report. Preserve the bytes, retain the retry marker and exit nonzero for both orders. Keep repeated untagged playlist occurrences valid. QA deliberately introduced the duplicate ID to model a merged or edited CSV. No application-generated duplicate ID was observed.
+
+### Retest scope for development
+
+```bash
+python -m unittest -v tests.qa_tagging_integrity.Integrity.test_in_place_copy_during_tagging
+python -m unittest -v tests.qa_tagging_integrity.Integrity.test_retry_rejects_ambiguous_duplicate_job_id
+python -m unittest tests.qa_tagging_integrity -v
+python -m unittest tests.qa_release_retest -v
+```
+
+The eight older findings QA-2 through QA-6, QA-11, QA-15 and QA-17 still reproduce. Successful live MusicBrainz enrichment remains unverified. Keep native Windows observations in [QA_WINDOWS.md](QA_WINDOWS.md).
+
 ## Developer retest · 2026-12-23 · task/tagging-integrity
 
 **HOLD pending independent retest.** The application revision is `89d387185c182186d7c1df3234b35be5be362ffc`, based on `qa/release-blocker-retest` at `66548fcdbbd1777da9f6636070674f505b72988f`. Commit `cc06dc4` addresses QA-29 through QA-32. Commit `89d3871` addresses QA-33 through QA-36. All eight reproduced before editing and passed developer checks. The [smoke log](QA_SMOKE.md) includes test counts and timing.
