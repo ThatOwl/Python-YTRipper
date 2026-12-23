@@ -818,6 +818,10 @@ def render_index_html() -> str:
         <h2>Settings for this tab</h2>
         <div id="config-source-banner" class="action-banner">Loading config source...</div>
         <div id="config-sync-banner" class="action-banner">Checking save target state...</div>
+        <details id="preset-differences" hidden>
+          <summary>Compare loaded settings with the save target</summary>
+          <div class="field-note" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        </details>
         <div>
           <label for="output-select">Output</label>
           <select id="output-select">
@@ -836,9 +840,9 @@ def render_index_html() -> str:
             <input id="download-dir" placeholder="~/Downloads/RipperDownloads" />
           </div>
           <div>
-            <label for="preset-select">Load shared preset</label>
+            <label for="preset-select">Load preset in this tab</label>
             <select id="preset-select"></select>
-            <div class="field-note">Loading replaces this draft and shared defaults. Save writes the shared settings, which other tabs can change.</div>
+            <div class="field-note">Loading replaces this draft only.</div>
           </div>
           <div>
             <label for="quality-select">Video quality</label>
@@ -897,22 +901,17 @@ def render_index_html() -> str:
             <div class="field-note">Applied only when video streams offer multiple frame-rate choices.</div>
           </div>
         </div>
+        <div>
+          <label for="save-target">Save to</label>
+          <select id="save-target" disabled></select>
+          <div class="field-note">Choose another target to save a copy. Apply changes shared defaults only.</div>
+        </div>
         <div class="row">
-          <button id="save-config-btn" class="secondary" type="button">Save shared settings</button>
-          <button id="apply-session-btn" type="button">Apply to shared session</button>
+          <button id="save-config-btn" type="button" disabled>Save preset</button>
+          <button id="reload-preset" class="secondary" type="button" disabled>Reload from disk</button>
+          <button id="apply-session-btn" class="secondary" type="button" disabled>Apply to shared session</button>
         </div>
-        <div id="preset-guidance" class="subtle-card">
-          <div class="subtle-card-head">
-            <div class="subtle-card-title">Preset Guidance</div>
-            <span id="preset-guidance-pill" class="job-badge queued">Loading</span>
-          </div>
-          <div id="preset-guidance-body" class="subtle-card-body">
-            Loading preset ownership and save behavior...
-          </div>
-          <div id="preset-guidance-meta" class="subtle-card-meta">
-            Default, custom, and immutable presets will be explained here.
-          </div>
-        </div>
+        <div id="preset-status" class="action-banner" role="status" hidden></div>
         <div id="config-form-note" class="field-note">Loading session config...</div>
       </div>
     </section>
@@ -972,12 +971,12 @@ def render_index_html() -> str:
     const inspectStateBody = document.getElementById("inspect-state-body");
     const inspectStateMeta = document.getElementById("inspect-state-meta");
     const presetSelect = document.getElementById("preset-select");
-    const presetGuidance = document.getElementById("preset-guidance");
-    const presetGuidancePill = document.getElementById("preset-guidance-pill");
-    const presetGuidanceBody = document.getElementById("preset-guidance-body");
-    const presetGuidanceMeta = document.getElementById("preset-guidance-meta");
+    const targetSelect = document.getElementById("save-target");
+    const reloadPreset = document.getElementById("reload-preset");
+    const presetStatus = document.getElementById("preset-status");
     const configSourceBanner = document.getElementById("config-source-banner");
     const configSyncBanner = document.getElementById("config-sync-banner");
+    const presetDifferences = document.getElementById("preset-differences");
     const configFormNote = document.getElementById("config-form-note");
     const applySessionButton = document.getElementById("apply-session-btn");
     const saveConfigButton = document.getElementById("save-config-btn");
@@ -998,15 +997,18 @@ def render_index_html() -> str:
       "fps-select": "preferred_fps",
     };
     let draft = null;
-    let sharing = false;
+    let source = null;
+    let target = null;
+    let presetGeneration = 0;
+    let reading = "";
+    let writing = false;
+    let conflict = false;
     let submitting = false;
     let acceptedMessage = "";
     let inputGeneration = 0;
     let inspectionGeneration = 0;
     let selectedJobId = "";
     let validationTimer = null;
-    let currentSessionState = null;
-    let presetCatalog = [];
     let lastInspection = null;
     const THEME_STORAGE_KEY = "python-ytripper-web-theme";
     let currentUrlValidation = {
@@ -1046,7 +1048,7 @@ def render_index_html() -> str:
     }
 
     function dirty() {
-      return draft && Object.keys(draft).some(key => draft[key] !== currentSessionState.options[key]);
+      return draft && Object.keys(draft).some(key => draft[key] !== source.options[key]);
     }
 
     function loadStoredTheme() {
@@ -1093,109 +1095,55 @@ def render_index_html() -> str:
       element.textContent = message;
     }
 
-    function findPresetById(presetId) {
-      return presetCatalog.find(preset => preset.id === presetId) || null;
+    function presetMessage(message, tone = "") {
+      presetStatus.hidden = !message;
+      setBanner(presetStatus, message, tone);
     }
 
-    function formatPresetOptionLabel(preset) {
-      if (!preset) {
-        return "Unknown preset";
-      }
-      if (preset.kind === "default") {
-        return "Session default profile";
-      }
-      if (preset.kind === "custom") {
-        return `${preset.label} (editable slot)`;
-      }
-      if (preset.kind === "immutable") {
-        return `${preset.label} (read-only starter)`;
-      }
-      return `${preset.label} (${preset.kind})`;
+    function syncSelections() {
+      presetSelect.value = source?.id || "default";
+      targetSelect.value = target?.id || "";
     }
 
-    function setPresetGuidanceCard(tone, label, body, meta) {
-      presetGuidance.className = tone ? `subtle-card ${tone}` : "subtle-card";
-      presetGuidancePill.className = `job-badge ${tone || "queued"}`;
-      presetGuidancePill.textContent = label;
-      presetGuidanceBody.textContent = body;
-      presetGuidanceMeta.textContent = meta;
-    }
-
-    function renderPresetGuidance() {
-      if (!currentSessionState) {
-        setPresetGuidanceCard(
-          "",
-          "Loading",
-          "Loading preset ownership and save behavior...",
-          "Default, custom, and immutable presets will be explained here."
-        );
+    function renderPresetInfo() {
+      syncSelections();
+      const warnings = source.warnings || [];
+      const mode = source.kind === "immutable" ? " (read-only)" : "";
+      setBanner(configSourceBanner, [`Source: ${source.label}${mode}.`, ...warnings].join(" "),
+        warnings.length ? "warn" : "");
+      presetDifferences.hidden = true;
+      if (!target) {
+        setBanner(configSyncBanner, "Choose a writable target before saving.", "warn");
         return;
       }
-
-      const selectedPreset = findPresetById(presetSelect.value || "default");
-      const loadedDetails = currentSessionState.preset_details || {};
-      const loadedLabel = loadedDetails.loaded_label || "Default profile";
-      const saveTargetLabel = loadedDetails.save_target_label || "Default profile";
-
-      if (!selectedPreset || selectedPreset.kind === "default") {
-        setPresetGuidanceCard(
-          "ok",
-          "Default",
-          "The default profile is your normal working config on this machine. Loading it restores your standard saved settings.",
-          `Current source: ${loadedLabel}. Last known shared save target is ${saveTargetLabel}.`
-        );
-        return;
+      const differences = Object.keys(source.options).filter(key => source.options[key] !== target.options[key]);
+      const message = [`Save to ${target.label} · ${target.path}`];
+      if (target.id !== source.id) message.push(...target.warnings);
+      if (differences.length) {
+        message.push(`Loaded settings differ from disk in ${differences.join(", ")}.`);
+        presetDifferences.hidden = false;
+        presetDifferences.querySelector("div").textContent = differences.map(key =>
+          `${key} · loaded ${JSON.stringify(source.options[key])} · on disk ${JSON.stringify(target.options[key])}`
+        ).join("\\n");
       }
-
-      if (selectedPreset.kind === "custom") {
-        setPresetGuidanceCard(
-          "ok",
-          "Custom",
-          `${selectedPreset.label} is an editable user slot. Loading it replaces shared defaults. Saving targets this slot while it remains active.`,
-          `Current source: ${loadedLabel}. Selected load target: ${selectedPreset.label}.`
-        );
-        return;
-      }
-
-      if (selectedPreset.kind === "immutable") {
-        setPresetGuidanceCard(
-          "warn",
-          "Read-only starter",
-          `${selectedPreset.label} is read-only. The shared save target was ${saveTargetLabel} when loaded.`,
-          `Current source: ${loadedLabel}. Selected load target: ${selectedPreset.label}.`
-        );
-        return;
-      }
-
-      setPresetGuidanceCard(
-        "",
-        "Preset",
-        `${selectedPreset.label} can be loaded into the current session.`,
-        `Current source: ${loadedLabel}. Save target: ${saveTargetLabel}.`
-      );
-    }
-
-    function syncPresetSelection() {
-      if (!currentSessionState) {
-        return;
-      }
-      const loadedId = currentSessionState.preset_details?.loaded_id || "default";
-      presetSelect.value = loadedId;
-      renderPresetGuidance();
+      setBanner(configSyncBanner, message.join(" "), differences.length || target.requires_confirmation ? "warn" : "");
     }
 
     function refreshConfigFormState() {
-      const locked = !draft || sharing;
-      presetSelect.disabled = locked;
+      const locked = !draft || reading === "source";
+      presetSelect.disabled = !draft || writing;
+      targetSelect.disabled = !draft || writing;
       outputSelect.disabled = locked;
       for (const id of Object.keys(fields)) document.getElementById(id).disabled = locked;
-      applySessionButton.disabled = locked || !outputSelect.value;
-      saveConfigButton.disabled = locked || dirty();
+      const busy = writing || !!reading || !draft;
+      reloadPreset.disabled = busy;
+      applySessionButton.disabled = busy || !outputSelect.value;
+      saveConfigButton.disabled = busy || !target || conflict || !outputSelect.value;
       if (draft) {
         configFormNote.className = dirty() ? "field-note warn" : "field-note ok";
         configFormNote.textContent = dirty()
-          ? "Start uses your edits. Apply only to share them before saving."
-          : "Start uses this tab. Other tabs can change shared settings and the save target.";
+          ? "Unsaved edits in this tab. Start uses them immediately."
+          : "Start uses this draft. Saving and applying are optional.";
         const save = document.getElementById("save-results");
         save.checked = draft.autotag || draft.save_results;
         save.disabled = locked || draft.autotag;
@@ -1210,44 +1158,37 @@ def render_index_html() -> str:
       updateUrlControls();
     }
 
-    function renderConfigState(state) {
-      const presetDetails = state.preset_details || {};
-      const configSync = state.config_sync || {};
-      const loadedLabel = presetDetails.loaded_label || "Default profile";
-      const loadedKind = presetDetails.loaded_kind || "default";
-      const saveTargetLabel = presetDetails.save_target_label || "Default profile";
-      const sourceMessage = `Source: ${loadedLabel}${loadedKind === "immutable" ? " (read-only)" : ""}. Last known shared save target: ${saveTargetLabel}.`;
-      const saveTone = configSync.has_unsaved_changes ? "warn" : "ok";
-      const savePath = presetDetails.save_target_path || "";
-
-      setBanner(configSourceBanner, sourceMessage, loadedKind === "immutable" ? "warn" : "ok");
-      setBanner(
-        configSyncBanner,
-        `${configSync.status_label || `Save shared settings writes to ${saveTargetLabel}.`}${savePath ? ` Target: ${savePath}` : ""}`,
-        saveTone
-      );
-      syncPresetSelection();
-      refreshConfigFormState();
-      renderPresetGuidance();
-    }
-
-    function applySessionState(state) {
-      const options = state.options;
-      const required = [...Object.values(fields), "current_preset", "show_preset", "visible_loglevel",
-        "audio_only", "audio_mp3", "preferred_format", "donotconvert", "prepare_tagging"];
-      if (!options || required.some(key => options[key] == null) ||
-          typeof options.default_download_directory !== "string" || typeof options.preferred_format !== "string") {
-        throw new Error("Incomplete session settings. Restart the server and retry.");
-      }
-      currentSessionState = state;
-      draft = { ...options };
+    function showDraft() {
       outputSelect.value = outputChoice(draft);
       for (const [id, key] of Object.entries(fields)) {
         const field = document.getElementById(id);
         if (field.type === "checkbox") field.checked = draft[key];
         else field.value = key === "preferred_abr" ? normalizeAbrSelectValue(draft[key]) : draft[key];
       }
-      renderConfigState(state);
+      renderPresetInfo();
+      refreshConfigFormState();
+    }
+
+    function checkOptions(options) {
+      const required = [...Object.values(fields), "current_preset", "show_preset", "visible_loglevel",
+        "audio_only", "audio_mp3", "preferred_format", "donotconvert", "prepare_tagging"];
+      if (!options || required.some(key => options[key] == null) ||
+          typeof options.default_download_directory !== "string" || typeof options.preferred_format !== "string") {
+        throw new Error("Incomplete session settings. Restart the server and retry.");
+      }
+    }
+
+    function initializeDraft(state) {
+      checkOptions(state.options);
+      const details = state.preset_details || {};
+      source = {
+        id: details.loaded_id || "default", label: details.loaded_label || "Default profile",
+        kind: details.loaded_kind || "default", options: state.options,
+      };
+      target = source.kind === "immutable" ? null : state.save_target;
+      if (target) source.warnings = target.warnings;
+      draft = { ...source.options };
+      showDraft();
     }
 
     async function loadSessionState() {
@@ -1255,7 +1196,7 @@ def render_index_html() -> str:
       refreshConfigFormState();
       setBanner(startStatus, "Loading settings...");
       try {
-        applySessionState(await api("/api/session-config"));
+        initializeDraft(await api("/api/session-config"));
         setBanner(startStatus, "Start uses this tab’s settings. No Apply or Save needed.");
       } catch (error) {
         setBanner(startStatus, `Could not load settings. ${error.message}`, "fail");
@@ -1604,7 +1545,7 @@ def render_index_html() -> str:
       const sameUrl = currentUrlValidation.url === urlInput.value.trim();
       const canUseUrl = hasUrl && sameUrl && currentUrlValidation.valid;
       inspectButton.disabled = !canUseUrl;
-      downloadButton.disabled = !canUseUrl || submitting || refreshHistory.disabled || sharing || !draft ||
+      downloadButton.disabled = !canUseUrl || submitting || refreshHistory.disabled || reading === "source" || !draft ||
         !outputSelect.value || !draft.default_download_directory.trim();
       refreshInspectionGuidance();
     }
@@ -1658,27 +1599,14 @@ def render_index_html() -> str:
 
     async function loadPresets() {
       const presets = await api("/api/presets");
-      presetCatalog = [
-        {
-          id: "default",
-          kind: "default",
-          label: "Default profile",
-        },
-        ...presets,
-      ];
-      presetSelect.innerHTML = "";
-      const defaultOption = document.createElement("option");
-      defaultOption.value = "default";
-      defaultOption.textContent = "default: Session default profile";
-      presetSelect.appendChild(defaultOption);
-      for (const preset of presets) {
-        const option = document.createElement("option");
-        option.value = preset.id;
-        option.textContent = `${preset.kind}: ${formatPresetOptionLabel(preset)}`;
-        presetSelect.appendChild(option);
+      presetSelect.replaceChildren();
+      targetSelect.replaceChildren(new Option("Choose a save target", ""));
+      for (const preset of [{ id: "default", label: "Default profile" }, ...presets]) {
+        const immutable = preset.kind === "immutable";
+        presetSelect.add(new Option(preset.label + (immutable ? " (read-only)" : ""), preset.id));
+        if (!immutable) targetSelect.add(new Option(preset.label, preset.id));
       }
-      syncPresetSelection();
-      renderPresetGuidance();
+      syncSelections();
     }
 
     async function renderJobDetail(jobId) {
@@ -1788,37 +1716,102 @@ def render_index_html() -> str:
       }
     }
 
-    async function share(path, body) {
-      sharing = true;
+    async function readPreset(id, mode) {
+      const generation = ++presetGeneration;
+      reading = "";
+      if (mode === "source" && (dirty() || conflict) && !confirm("Discard this tab’s unsaved edits and load from disk?")) {
+        syncSelections();
+        presetMessage("");
+        refreshConfigFormState();
+        return;
+      }
+      reading = mode;
+      presetMessage("Reading preset...");
       refreshConfigFormState();
       try {
-        const payload = await api(path, { method: "POST", body: JSON.stringify(body) });
-        if (path === "/api/presets/save") {
-          // A legacy save echoes the shared session, which can belong to another tab.
-          if (!payload.saved) throw new Error("The shared settings were not saved.");
-          setBanner(configSyncBanner, `Shared settings saved to ${payload.path}.`, "ok");
-          setActionMessage(`Saved shared settings to ${payload.path}. This draft is unchanged.`, "ok");
-        } else {
-          applySessionState(payload);
-          setActionMessage("Updated shared session settings.", "ok");
+        const preset = id ? await api(`/api/presets/${encodeURIComponent(id)}`) : null;
+        if (generation !== presetGeneration) return;
+        if (preset) {
+          checkOptions(preset.options);
+          if (preset.id !== id || !preset.revision) throw new Error("Invalid preset response.");
         }
+        if (mode === "source") {
+          source = preset;
+          draft = { ...source.options };
+        }
+        target = preset?.writable ? preset : null;
+        conflict = false;
+        if (mode === "source") showDraft();
+        else renderPresetInfo();
+        presetMessage("");
       } catch (error) {
-        syncPresetSelection();
-        setActionMessage(`Shared settings request failed. ${error.message}`, "fail");
+        if (generation !== presetGeneration) return;
+        syncSelections();
+        presetMessage(`Could not load preset. ${error.message}`, "fail");
       } finally {
-        sharing = false;
-        refreshConfigFormState();
+        if (generation === presetGeneration) {
+          reading = "";
+          refreshConfigFormState();
+        }
       }
     }
 
-    applySessionButton.addEventListener("click", () => share("/api/session-config", { updates: draft }));
-    saveConfigButton.addEventListener("click", () => share("/api/presets/save", { save_config: "true" }));
-    presetSelect.addEventListener("change", () => {
-      if (dirty() && !confirm("Discard this tab’s edits and load the preset into the shared session?")) {
-        syncPresetSelection();
-        return;
+    presetSelect.addEventListener("change", () => readPreset(presetSelect.value, "source"));
+    targetSelect.addEventListener("change", () => readPreset(targetSelect.value, "target"));
+    reloadPreset.addEventListener("click", () => readPreset(target?.id || source.id, "source"));
+
+    saveConfigButton.addEventListener("click", async () => {
+      const submitted = { ...draft };
+      const replacing = target.requires_confirmation || (target.status === "ready" &&
+        (source.id !== target.id || Object.keys(source.options).some(key => source.options[key] !== target.options[key])));
+      if (replacing) {
+        const warning = target.requires_confirmation ? "This file contains invalid data. " : "";
+        if (!confirm(`${warning}Replace ${target.label} at ${target.path} with this tab’s settings?`)) return;
       }
-      share("/api/presets/load", { preset_id: presetSelect.value });
+      writing = true;
+      refreshConfigFormState();
+      presetMessage(`Saving ${target.label}...`);
+      try {
+        const saved = await api(`/api/presets/${encodeURIComponent(target.id)}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            options: submitted, expected_revision: target.revision,
+            confirm_replace: !!target.requires_confirmation,
+          })
+        });
+        checkOptions(saved.options);
+        if (saved.id !== target.id || !saved.revision) throw new Error("Invalid save response.");
+        // Merge normalization only into fields untouched since the click.
+        for (const key of Object.keys(submitted)) {
+          if (draft[key] === submitted[key]) draft[key] = saved.options[key];
+        }
+        source = target = saved;
+        showDraft();
+        presetMessage(`Saved ${saved.label} to ${saved.path}.`, "ok");
+      } catch (error) {
+        conflict = error.status === 409;
+        presetMessage(conflict
+          ? "Preset changed on disk. Reload from disk or choose a different Save to target to keep your edits."
+          : `Save failed. ${error.message} Your draft is still here.`, "fail");
+      } finally {
+        writing = false;
+        refreshConfigFormState();
+      }
+    });
+
+    applySessionButton.addEventListener("click", async () => {
+      writing = true;
+      refreshConfigFormState();
+      presetMessage("Applying shared settings...");
+      try {
+        await api("/api/session-config", { method: "POST", body: JSON.stringify({ updates: draft }) });
+        presetMessage("Applied to shared session. No file was written.", "ok");
+      } catch (error) {
+        presetMessage(`Apply failed. ${error.message}`, "fail");
+      } finally {
+        writing = false;
+        refreshConfigFormState();
+      }
     });
 
     outputSelect.addEventListener("change", () => {

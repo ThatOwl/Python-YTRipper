@@ -1,8 +1,14 @@
-import os
+import getpass
+import hashlib
 import json
+import os
+import stat
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
-import getpass
+
+from .atomic_json import stage_json
+from .path_lock import publication_lock
 
 # ---------- CONSTANTS FOR SETUP & RESTORE -------------------
 CURRENT_DIR: Path = Path(__file__).resolve().parent   # → Python-YTRipper/source/core
@@ -64,26 +70,21 @@ PATHS_TO_IMMUTABLE_PRESETS: Dict[str, Path] = {
 
 def _read_json_dict(path: Path) -> Dict:
     """Read a JSON file and merge dict content onto DEFAULT_PREFS."""
-    with open(path, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
-
-    if not isinstance(data, dict):
-        return dict(DEFAULT_PREFS)
-
-    merged = dict(DEFAULT_PREFS)
-    merged.update(data)
-    return merged
+    # Existing CLI configurations may be symlinked. Only read through them.
+    return {**DEFAULT_PREFS, **read_document(path.resolve()).values}
 
 
 def _create_default_preferences_file() -> Dict:
     """Create the default preferences file if possible, then return defaults."""
+    path = PATH_TO_DEFAULT_PREFERENCES
     try:
-        PATH_TO_DEFAULT_PREFERENCES.parent.mkdir(parents=True, exist_ok=True)
-        with open(PATH_TO_DEFAULT_PREFERENCES, "w", encoding="utf-8") as f:
-            json.dump(DEFAULT_PREFS, f, indent=4)
-    except Exception:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with publication_lock(path):
+            if path.exists():
+                return _read_json_dict(path)
+            publish_preferences(path, dict(DEFAULT_PREFS), "missing")
+    except (OSError, ValueError):
         pass
-
     return dict(DEFAULT_PREFS)
 
 
@@ -116,17 +117,80 @@ def read_preferences(path: Path | None = None) -> Dict:
         return dict(DEFAULT_PREFS)
 
 
-def write_preferences(prefs: Dict, path: Path | None = None) -> bool:
-    """Write provided prefs dict to the default config or an explicit path."""
-    #TODO do not ever override "current_preset"-field ... 
-    #TODO will be annoying to implement: never write (default) prefs to file if some values were incorrectly passed 
-    # => "-a" instead of "-a true" (or "-q something", "-r 999") would cause the default prefs to be written with "audio_only": false, which is not what we want ...
-    # handle with _normalize_save_config_path ?
+class PresetConflict(ValueError):
+    """The target changed since the caller took its snapshot."""
+
+
+@dataclass(frozen=True)
+class PreferenceFile:
+    revision: str
+    status: str
+    values: dict
+
+
+def _unique_keys(pairs):
+    values = {}
+    for key, value in pairs:
+        if key in values:
+            raise ValueError("Duplicate JSON key")
+        values[key] = value
+    return values
+
+
+def read_document(path: Path) -> PreferenceFile:
+    """Derive both the revision and the document from one read."""
     try:
-        target_path = PATH_TO_DEFAULT_PREFERENCES if path is None else path
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(target_path, "w", encoding="utf-8") as fh:
-            json.dump(prefs if isinstance(prefs, dict) else DEFAULT_PREFS, fh, indent=4)
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise OSError("A preset must be a regular file")
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return PreferenceFile("missing", "missing", {})
+    revision = hashlib.sha256(raw).hexdigest()
+    if not raw:
+        return PreferenceFile(revision, "empty", {})
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys)
+        if isinstance(data, dict):
+            # Reject non-finite numbers and strings that cannot round-trip to UTF-8.
+            json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            return PreferenceFile(revision, "ready", data)
+    except (ValueError, RecursionError):
+        pass
+    return PreferenceFile(revision, "invalid", {})
+
+
+def publish_preferences(path: Path, values: dict, revision: str) -> str:
+    """Caller holds publication_lock. Check again for edits during serialization."""
+    mode = None
+    if revision != "missing":
+        try:
+            mode = path.stat().st_mode
+        except FileNotFoundError as exc:
+            raise PresetConflict("Preset removed. Reload it or choose another target.") from exc
+        if not os.access(path, os.W_OK):
+            raise PermissionError(f"Preset is not writable: {path}")
+    with stage_json(path, values) as staged:
+        if mode is not None and os.name == "posix":
+            staged.chmod(mode & 0o777)
+        saved_revision = hashlib.sha256(staged.read_bytes()).hexdigest()
+        if read_document(path).revision != revision:
+            raise PresetConflict("Preset changed on disk. Reload it or save to a different target.")
+    return saved_revision
+
+
+def write_preferences(prefs: Dict, path: Path | None = None) -> bool:
+    """CLI and legacy web writes coordinate with named, revision-checked saves."""
+    target = PATH_TO_DEFAULT_PREFERENCES if path is None else path
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with publication_lock(target):
+            previous = read_document(target)
+            if previous.status == "invalid" or not isinstance(prefs, dict):
+                return False
+            values = {**previous.values, **prefs}
+            if "current_preset" in previous.values:
+                values["current_preset"] = previous.values["current_preset"]
+            publish_preferences(target, values, previous.revision)
         return True
     except Exception:
         return False

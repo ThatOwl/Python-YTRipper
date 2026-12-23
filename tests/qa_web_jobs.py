@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -24,7 +25,7 @@ from web.api_app import create_app
 VIDEO = "https://youtu.be/BaW_jenozKc"
 
 
-class JobRequests(unittest.TestCase):
+class WebFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -37,7 +38,12 @@ class JobRequests(unittest.TestCase):
             self.options, current_preset="audio_high", audio_only=True, preferred_audio_quality="high",
             autotag=True, save_results=True, default_download_directory=str(self.root / "B"),
         )))
+        self.custom = tuple(self.root / f"{n}.json" for n in range(10))
+        self.custom[0].write_text(json.dumps(dict(self.options, current_preset="slot_zero", extra=[7])))
+        self.custom[1].touch()
+        self.custom[9].write_bytes(b"broken")
         for key, value in (("PATH_TO_DEFAULT_PREFERENCES", self.default),
+                           ("PATHS_TO_CUSTOM_PRESETS", self.custom),
                            ("PATHS_TO_IMMUTABLE_PRESETS", {"ah": self.audio})):
             override = patch.object(preferences, key, value)
             override.start()
@@ -65,7 +71,8 @@ class JobRequests(unittest.TestCase):
         for job in self.service.list_jobs():
             self.assertTrue(self.service.wait_for_job(job.job_id, timeout=3))
 
-    def test_tab_owns_job(self):
+    @contextmanager
+    def tabs(self):
         submissions = []
 
         def intercept(route):
@@ -76,7 +83,7 @@ class JobRequests(unittest.TestCase):
             response = self.client.request(
                 request.method, path, content=request.post_data, headers={"content-type": "application/json"},
             )
-            if request.method == "POST" and path != "/api/url/inspect":
+            if request.method in ("POST", "PUT") and path != "/api/url/inspect":
                 submissions.append((path, request.post_data_json, response.json()))
             route.fulfill(status=response.status_code, content_type=response.headers["content-type"], body=response.content)
 
@@ -88,13 +95,31 @@ class JobRequests(unittest.TestCase):
             for page in [a, b]:
                 page.goto("http://qa.invalid/")
                 expect(page.locator("#download-dir")).to_have_value(self.options["default_download_directory"])
+            try:
+                yield a, b, submissions
+            finally:
+                browser.close()
+
+
+class JobRequests(WebFixture):
+    def test_tab_owns_job(self):
+        with self.tabs() as (a, b, submissions):
             destination = str(self.root / "A")
             a.fill("#download-dir", destination)
             a.select_option("#abr-select", "128k")
             b.select_option("#preset-select", "ah")
             expect(b.locator("#download-dir")).to_have_value(str(self.root / "B"))
+            self.assertEqual(self.client.get("/api/session-config").json()["options"], self.options)
+            expect(b.locator("#save-config-btn")).to_be_disabled()
+            b.select_option("#save-target", "1")
+            b.click("#save-config-btn")
+            expect(b.locator("#preset-status")).to_contain_text("Saved Custom Preset 1")
+            self.assertEqual(self.client.get("/api/session-config").json()["options"], self.options)
+            b.click("#apply-session-btn")
+            expect(b.locator("#preset-status")).to_contain_text("Applied")
             before = self.client.get("/api/session-config").json()
-            files = {path: path.read_bytes() for path in (self.default, self.audio)}
+            self.assertTrue(before["options"]["audio_only"])
+            files = {path: path.read_bytes() for path in (self.default, self.audio, self.custom[1])}
             submissions.clear()
 
             a.fill("#url", VIDEO)
@@ -117,6 +142,10 @@ class JobRequests(unittest.TestCase):
             for path, data in files.items():
                 self.assertEqual(path.read_bytes(), data)
 
+            a.click("#save-config-btn")
+            expect(a.locator("#preset-status")).to_contain_text("Saved Default profile")
+            self.assertEqual(json.loads(self.default.read_bytes())["default_download_directory"], str(self.root / "later"))
+            self.assertEqual(self.custom[1].read_bytes(), files[self.custom[1]])
             b.fill("#download-dir", str(self.root / "edited"))
             b.fill("#url", VIDEO)
             b.click("#download-btn")
@@ -124,7 +153,6 @@ class JobRequests(unittest.TestCase):
             self.assertEqual(submissions[-1][1]["options"], dict(
                 before["options"], default_download_directory=str(self.root / "edited"),
             ))
-            browser.close()
 
     def test_invalid_requests_never_dispatch(self):
         valid = dict(url=VIDEO, options=self.options)

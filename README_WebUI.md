@@ -43,9 +43,14 @@ Automatic tagging of existing files requires a matching source URL and SHA-256 d
 
 Each tab starts with a copy of the shared session. Other tabs can change the session while your draft and submitted jobs keep their settings. Reloading the page discards local edits.
 
-- **Load shared preset** replaces the shared session and this tab’s draft. Confirm before discarding local edits.
-- **Apply to shared session** makes this draft the default for newly opened tabs and legacy URL-only jobs.
-- **Save shared settings** writes the shared session to disk. Apply edits first to enable saving. Other tabs can change both the values and the save target after Apply. Avoid simultaneous preset edits until you finish saving. A read-only starter can redirect the save to the default profile.
+1. **Load preset in this tab** reads a profile from disk. Cancel the confirmation to keep unsaved edits. A failed load keeps the current draft.
+2. Edit the settings. Check the name and file path shown above **Output**. If the shared session differs from the target on disk, expand the comparison to review the differences.
+3. **Save preset** writes this tab’s settings to the selected **Save to** target. You can save directly without Apply. Choose another target to save a copy. Read-only starters such as Audio High require you to choose the default profile or a custom slot first.
+4. **Apply to shared session** is optional. It updates in-memory defaults for newly opened tabs and legacy URL-only jobs. It leaves preset files and this tab’s save target alone.
+
+If someone changed the selected file, Save keeps your edits and reports a conflict. Choose another **Save to** target to keep a copy, or use **Reload from disk** to replace your draft with the selected target. A failed write leaves edits available for retry. Edits made while a save is running remain unsaved.
+
+Unused slots open with defaults. A damaged preset shows a warning and requires confirmation before replacement. Back up or repair a damaged file first if you need to recover it.
 
 Use **Dark Mode** or **Light Mode** to switch themes. The browser remembers this choice separately from your download settings.
 
@@ -92,6 +97,7 @@ The Web UI and CLI share application services. The browser reads job state and e
 
 - `source/application/session_config_service.py`
 - `source/application/session_runtime_service.py`
+- `source/application/preset_service.py`
 - `source/application/url_inspection_service.py`
 - `source/application/download_job_service.py`
 - `source/application/health_check_service.py`
@@ -109,20 +115,24 @@ The Web UI and CLI share application services. The browser reads job state and e
 
 - `GET /`
 - `GET /api/health`
-- `GET /api/session-config`
-- `POST /api/session-config`
-- `GET /api/presets`
-- `POST /api/presets/load`
-- `POST /api/presets/save`
+- `GET /api/session-config` provides shared options and an initial `save_target` snapshot with its revision, or null if inaccessible.
+- `POST /api/session-config` applies shared session updates.
+- `GET /api/presets` lists custom and read-only presets. The default profile uses the ID `default`.
+- `GET /api/presets/{id}` returns the source ID, label, path, normalized options, warnings, writable flag and revision. Loading leaves the shared session unchanged.
+- `PUT /api/presets/{id}` accepts the complete `options` object used for Start and the target’s `expected_revision` captured at load or selection. Include `confirm_replace: true` only after confirming a warning marked `requires_confirmation`. Only `default` and `0` through `9` are writable. Success returns the saved snapshot and new revision. HTTP 409 means the target changed. Never refresh the revision and resubmit automatically.
+- Legacy `POST /api/presets/load` and `POST /api/presets/save` still use the shared session and legacy save flags. Use the named routes for explicit slot IDs.
 - `POST /api/url/inspect` includes `supported` for local Start eligibility.
 - `POST /api/jobs` accepts a JSON object with `url` and the complete `options` object from `GET /api/session-config`, including your edits. Use JSON booleans and an integer FPS of 0, 30 or 60. See the [request model](source/web/job_request.py) and [output combinations](source/web/output_choices.py).
 - `POST /api/jobs/download` is the legacy URL-only route. It uses shared defaults and ignores supplied options. The browser never falls back to this route.
 - `GET /api/jobs`
 - `GET /api/jobs/{job_id}`
 
+Named saves preserve unrelated JSON keys and existing target identity. Newly initialized slots use their catalog ID. Named saves, legacy saves and CLI saves coordinate with a publication lock and replace the file only after serialization. Symbolic links and non-regular files are rejected for writing. The CLI and legacy routes cannot confirm replacement of unreadable JSON and return a save failure in that case. They have no client revision check, so a later legacy save can still replace newer settings. External editors can bypass the lock. A final byte comparison detects edits during staging, but an edit between that comparison and the filesystem replacement can still be lost.
+
+
 Start validates local URL syntax and settings before queuing. Invalid requests return HTTP 422 with field details. Remote availability is checked during execution. Success returns a job summary with `job_id`, `download_dir` and the normalized `option_snapshot` (for example, `128k` becomes `128kbps`). Start leaves shared settings and preset files unchanged.
 
-For offline regression tests, install Playwright, its Chromium browser and a FastAPI TestClient-compatible HTTP client in a development environment only. Run `python -m unittest tests.qa_web_jobs -v` and `python -m unittest tests.qa_browser -v` in separate processes from discovery.
+For offline regression tests, install Playwright, its Chromium browser and a FastAPI TestClient-compatible HTTP client in a development environment only. Run `python -m unittest tests.qa_web_jobs -v`, `python -m unittest tests.qa_web_presets -v` and `python -m unittest tests.qa_browser -v` in separate processes from discovery.
 
 ### Validation history
 

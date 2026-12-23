@@ -40,15 +40,25 @@ class BrowserSmoke(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.errors, [])
 
+    @staticmethod
+    def preset(options, revision="original"):
+        return dict(id="default", label="Default profile", path="/tmp/default.json", kind="default",
+                    writable=True, options=options, warnings=[], revision=revision, status="ready")
+
     def intercept(self, route):
         request = route.request
         path = urlsplit(request.url).path
         if path == "/":
             route.fulfill(content_type="text/html", body=render_index_html())
         elif path == "/api/session-config":
-            route.fulfill(json={"options": self.options})
+            route.fulfill(json={"options": self.options, "save_target": self.preset(self.options)})
         elif path == "/api/presets":
-            route.fulfill(json=[{"id": "ah", "label": "Audio High", "kind": "immutable"}])
+            route.fulfill(json=[
+                {"id": "ah", "label": "Audio High", "kind": "immutable"},
+                {"id": "0", "label": "Custom 0", "kind": "custom"},
+            ])
+        elif path.startswith("/api/presets/"):
+            self.posts.append(route)
         elif path == "/api/url/inspect":
             data = request.post_data_json
             if data["remote_check"] or self.local_pending:
@@ -78,7 +88,7 @@ class BrowserSmoke(unittest.TestCase):
         self.held_route(self.pending)
         return self.pending.pop()
 
-    def hold_post(self, path, action):
+    def hold_request(self, path, action):
         index = len(self.posts)
         with self.page.expect_request("**" + path):
             action()
@@ -103,7 +113,7 @@ class BrowserSmoke(unittest.TestCase):
         self.assertTrue(self.start.is_enabled(), self.page.locator("#inspect-state-body").inner_text())
 
     def submit(self):
-        return self.hold_post("/api/jobs", self.start.click)
+        return self.hold_request("/api/jobs", self.start.click)
 
     def test_initialization_and_conflicting_raw_preset(self):
         self.options = {}
@@ -119,7 +129,7 @@ class BrowserSmoke(unittest.TestCase):
         expect(self.start).to_be_enabled()
         expect(self.page.locator("#draft-effects")).to_contain_text("Prepare tagging only")
         self.page.fill("#download-dir", "/tmp/changed")
-        expect(self.page.locator("#save-config-btn")).to_be_disabled()
+        expect(self.page.locator("#save-config-btn")).to_be_enabled()
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.select_option("#preset-select", "ah")
         expect(self.page.locator("#preset-select")).to_have_value("default")
@@ -130,20 +140,28 @@ class BrowserSmoke(unittest.TestCase):
         route.fulfill(status=422, json={"detail": [{"loc": ["body", "options", "preferred_fps"], "msg": "Bad FPS"}]})
         expect(self.status).to_contain_text("options.preferred_fps")
 
-    def test_shared_save_response_and_failed_load_preserve_tab(self):
+    def test_edits_during_save_and_failed_load_preserve_tab(self):
         self.options.update(donotconvert=True, prepare_tagging=True, preferred_fps=60)
         self.open()
         expect(self.output).to_have_value("raw-video")
-        save = self.hold_post("/api/presets/save", self.page.locator("#save-config-btn").click)
-        save.fulfill(json={
-            "saved": True, "path": "/tmp/shared.json",
-            "state": {"options": DownloadOptions(audio_only=True).to_dict()},
-        })
-        expect(self.start).to_be_enabled()
-        expect(self.output).to_have_value("raw-video")
+        save_button = self.page.locator("#save-config-btn")
+        self.page.fill("#download-dir", "/tmp/submitted")
+        save = self.hold_request("/api/presets/default", save_button.click)
+        self.assertEqual(save.request.method, "PUT")
+        body = save.request.post_data_json
+        self.assertEqual(body["expected_revision"], "original")
+        self.assertEqual(body["options"], dict(self.options, default_download_directory="/tmp/submitted"))
         self.page.fill("#download-dir", "/tmp/keep")
+        save.fulfill(json=self.preset(body["options"], "new"))
+        expect(save_button).to_be_enabled()
+        expect(self.page.locator("#config-form-note")).to_contain_text("Unsaved")
+        retry = self.hold_request("/api/presets/default", save_button.click)
+        self.assertEqual(retry.request.post_data_json["expected_revision"], "new")
+        retry.fulfill(status=503, json={"detail": "Disk full"})
+        expect(self.page.locator("#preset-status")).to_contain_text("Disk full")
+        expect(self.page.locator("#config-form-note")).to_contain_text("Unsaved")
         self.page.once("dialog", lambda dialog: dialog.accept())
-        load = self.hold_post("/api/presets/load", lambda: self.page.select_option("#preset-select", "ah"))
+        load = self.hold_request("/api/presets/ah", lambda: self.page.select_option("#preset-select", "ah"))
         load.fulfill(status=400, json={"detail": "Load failed"})
         expect(self.page.locator("#preset-select")).to_have_value("default")
         expect(self.page.locator("#download-dir")).to_have_value("/tmp/keep")
@@ -153,6 +171,22 @@ class BrowserSmoke(unittest.TestCase):
         ))
         route.fulfill(status=503, json={"detail": "Unavailable"})
         expect(self.status).to_contain_text("Unavailable")
+
+    def test_superseded_preset_reads_do_not_redirect_save(self):
+        self.open()
+        expect(self.start).to_be_enabled()
+        for status in (200, 503):
+            first = self.hold_request("/api/presets/ah", lambda: self.page.select_option("#preset-select", "ah"))
+            second = self.hold_request("/api/presets/0", lambda: self.page.select_option("#preset-select", "0"))
+            second.fulfill(json=dict(self.preset(self.options), id="0", label="Custom 0", kind="custom"))
+            expect(self.page.locator("#save-target")).to_have_value("0")
+            first.fulfill(status=status, json=dict(self.preset(self.options), id="ah", writable=False))
+            self.page.wait_for_load_state("networkidle")
+            expect(self.page.locator("#preset-select")).to_have_value("0")
+            expect(self.page.locator("#preset-status")).to_be_hidden()
+            save = self.hold_request("/api/presets/0", self.page.locator("#save-config-btn").click)
+            save.fulfill(status=503, json={"detail": "Disk full"})
+            expect(self.page.locator("#preset-status")).to_contain_text("Disk full")
 
     def test_preserve_webm_and_choose_audio(self):
         self.options.update(preferred_format="webm", preferred_audio_quality="low",
@@ -180,7 +214,7 @@ class BrowserSmoke(unittest.TestCase):
         self.page.check("#autotag")
         expect(self.page.locator("#save-results")).to_be_checked()
         expect(self.page.locator("#draft-effects")).to_contain_text("Single videos omit")
-        route = self.hold_post("/api/jobs", self.start.dblclick)
+        route = self.hold_request("/api/jobs", self.start.dblclick)
         expect(self.status).to_contain_text("Submitting")
         self.field.fill(SECOND)
         self.page.fill("#download-dir", "/tmp/later")

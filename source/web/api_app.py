@@ -4,18 +4,29 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from application.download_job_service import DownloadJobService
 from application.health_check_service import HealthCheckService
+from application.preset_service import PresetService
 from application.session_config_service import SessionConfigService
 from application.session_runtime_service import SessionRuntimeService
 from application.url_inspection_service import UrlInspectionService
 from utility.logger import get_logger
+from utility.preferences import PresetConflict
 from utility.utils import DownloadOptions
 from web.html_shell import render_index_html
-from web.job_request import JobRequest, supported_url
+from web.job_request import JobOptions, JobRequest, supported_url
 
 logger = get_logger(__name__, "web_api_app_debug.log")
+
+
+class SavePresetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    options: JobOptions
+    expected_revision: str = Field(min_length=1)
+    confirm_replace: bool = False
 
 
 def create_app(
@@ -27,6 +38,7 @@ def create_app(
 ) -> FastAPI:
     config_service = SessionConfigService()
     runtime_service = session_runtime_service or SessionRuntimeService(config_service=config_service)
+    presets = PresetService(runtime_service.config_service)
     inspection_service = url_inspection_service or UrlInspectionService()
     job_service = download_job_service or DownloadJobService(config_service=config_service)
     health = health_service or HealthCheckService()
@@ -43,7 +55,14 @@ def create_app(
 
     @app.get("/api/session-config")
     def get_session_config() -> dict[str, Any]:
-        return runtime_service.get_state().to_dict()
+        state = runtime_service.get_state().to_dict()
+        target_id = state["preset_details"]["save_target_id"]
+        try:
+            state["save_target"] = presets.load(target_id)
+        except OSError:
+            # An inaccessible preset should not prevent Start with session options.
+            state["save_target"] = None
+        return state
 
     @app.post("/api/session-config")
     def update_session_config(payload: dict[str, Any]) -> dict[str, Any]:
@@ -78,6 +97,34 @@ def create_app(
             }
         except (ValueError, IOError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/presets/{preset_id}")
+    def read_named_preset(preset_id: str) -> dict[str, Any]:
+        try:
+            return presets.load(preset_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown preset ID.") from exc
+        except OSError as exc:
+            raise HTTPException(503, "Cannot read preset. Check the file and permissions.") from exc
+
+    @app.put("/api/presets/{preset_id}")
+    def save_named_preset(preset_id: str, payload: SavePresetRequest) -> dict[str, Any]:
+        try:
+            return presets.save(
+                preset_id, DownloadOptions(**payload.options.model_dump()),
+                payload.expected_revision, payload.confirm_replace,
+            )
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown preset ID.") from exc
+        except PresetConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (OSError, TypeError) as exc:
+            logger.warning("Cannot publish preset %s: %s", preset_id, exc)
+            raise HTTPException(503, "Could not save preset. Check permissions and free space, then retry.") from exc
 
     @app.post("/api/url/inspect")
     def inspect_url(payload: dict[str, Any]) -> dict[str, Any]:

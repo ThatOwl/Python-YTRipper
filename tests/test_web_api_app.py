@@ -84,6 +84,10 @@ class TestWebApiApp(unittest.TestCase):
         tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(tmpdir.cleanup)
 
+        default = Path(tmpdir.name) / "default.json"
+        override = patch("utility.preferences.PATH_TO_DEFAULT_PREFERENCES", default)
+        override.start()
+        self.addCleanup(override.stop)
         os_handler = FakeOSInteractions()
         config_service = SessionConfigService(os_handler=os_handler)
         runtime_service = SessionRuntimeService(config_service=config_service)

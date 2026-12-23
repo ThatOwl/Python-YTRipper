@@ -44,13 +44,43 @@ class SessionConfigService:
         apply_runtime: bool = False,
     ) -> SessionConfigState:
         prefs = self.os.read_preferences(prefs_path=prefs_path)
-        options = DownloadOptions.from_preferences(prefs)
-        self.normalize_options(options, apply_runtime=apply_runtime)
+        options, _ = self.options_from_preferences(prefs)
+        if apply_runtime:
+            self.apply_runtime_options(options)
         return SessionConfigState(
             preferences=prefs,
             options=options,
             loaded_preset_path=loaded_preset_path,
         )
+
+    def options_from_preferences(self, prefs: dict) -> tuple[DownloadOptions, list[str]]:
+        """Normalize an on-disk snapshot and identify fields that needed fallback."""
+        options = DownloadOptions.from_preferences(prefs)
+        warnings = []
+        for field, default in preferences.DEFAULT_PREFS.items():
+            value = getattr(options, field)
+            if isinstance(default, str):
+                invalid = not isinstance(value, str) or "\x00" in value
+                if field in ("current_preset", "default_download_directory") and not invalid:
+                    invalid = not value.strip().strip('"').strip("'").strip()
+            elif field == "preferred_fps":
+                invalid = type(value) is not int or value not in (0, 30, 60)
+            else:
+                valid_alias = isinstance(value, str) and value.strip().lower() in (
+                    BOOLEAN_TRUE_VALUES + BOOLEAN_FALSE_VALUES
+                )
+                invalid = value not in (0, 1) and not valid_alias
+            if invalid:
+                warnings.append(field)
+                setattr(options, field, default)
+        self.normalize_options(options, apply_runtime=False)
+        for field in ("preferred_audio_quality", "preferred_video_quality", "preferred_resolution", "preferred_abr"):
+            if prefs.get(field) and not getattr(options, field) and field not in warnings:
+                warnings.append(field)
+        if str(prefs.get("visible_loglevel", "INFO")).strip().upper() not in LOGLEVEL_ALIAS_MAP:
+            if "visible_loglevel" not in warnings:
+                warnings.append("visible_loglevel")
+        return options, warnings
 
     def load_preset(
         self,
