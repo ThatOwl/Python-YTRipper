@@ -33,7 +33,7 @@ A playlist appears as one job. Check its individual items for failed downloads. 
 
 **Job Detail** shows the playlist directory. With **Save results** enabled, the **Results file** points to a CSV in the download directory. It includes failed items. Single-video jobs follow the CLI convention and omit the CSV.
 
-**Autotag** starts a background worker for successful downloads from that job. Download status can be complete while the worker is still updating the CSV. Check each item's tagging status in **Job Detail**. On restart, the server resumes unfinished packages recorded for completed web downloads. It leaves unrelated packages alone.
+**Autotag** starts a background worker for successful downloads from that job. Download status can be complete while the worker is still updating the CSV. Check each item's tagging status and reason in **Job Detail**. A completed download may show **skipped** or **review** for tagging. Inspect the recording before applying further edits if an interrupted write needs review. On restart, the server resumes unfinished packages recorded for completed web downloads. It leaves unrelated packages alone.
 
 Automatic tagging of existing files requires a matching source URL and SHA-256 digest in `runtime-tagging/media-identity/`. Older downloads, files edited outside the worker, and files whose identity record was removed may fail this check. Use a fresh destination to download a new copy safely. The worker checks the file contents again before writing.
 

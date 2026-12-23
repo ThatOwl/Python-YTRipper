@@ -22,7 +22,9 @@ The downloader should stay simple and fast. Expert controls, repairs, inspection
 
 Packages created before media digests were recorded are skipped for manual review. Requeueing an unverified package cannot establish the original file identity. For older files, use `scan-dir` and review the suggestions before running `apply-csv`.
 
-If a CSV update fails after a successful tag write, the original package remains in `done` and a report-only retry appears in `failed`. Restore write access to the report and its directory, then run `python3 source/run_tagging_worker.py retry-run --job-id <job-id>`. Keep the completed package until the retry succeeds. This retry uses its saved outcome and leaves the media untouched.
+If a CSV update fails after a successful tag write, the original package remains in `done` and a report-only retry appears in `failed`. Restore write access to the report and its directory, then run `python3 source/run_tagging_worker.py retry-run --job-id <job-id>`. Automatic retention keeps the completed package while the retry is outstanding. The retry requires the original results CSV with the matching job ID, video URL and output path. It leaves the media untouched. A failed retry returns a nonzero exit code, including when another job in the same session succeeds.
+
+The worker records the requested tags, file identity, input and output digests and write outcome for duplicate and interrupted jobs. If it cannot verify an interrupted edit after the contents changed, it records `review`. Inspect the file before applying any further edits. Package preparation uses already available caption data and does not request caption tracks from YouTube.
 
 ## Current Temporary State
 
@@ -70,7 +72,7 @@ Queue placement and package state are intentionally separate concepts:
 
 Examples:
 
-- `done/` may contain `written`, `skipped`, or `enriched`
+- `done/` may contain `written`, `skipped`, `enriched` and `review`
 - `failed/` contains `failed`
 - `pending/` usually contains `prepared`
 
@@ -135,7 +137,7 @@ Quick DAU/operator notes before the command list:
   - `events.jsonl` = activity log
 - One subtle but important detail:
   - `done` is a queue folder, not a success state
-  - logical states inside `done/` can still be `written`, `skipped`, or `enriched`
+  - logical states inside `done/` can include `written`, `skipped`, `enriched` and `review`
 
 Current launcher:
 

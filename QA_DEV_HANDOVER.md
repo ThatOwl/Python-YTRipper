@@ -1,5 +1,13 @@
 # Developer handover
 
+## Developer retest · 2026-12-23 · task/tagging-integrity
+
+**HOLD pending independent retest.** The application revision is `89d387185c182186d7c1df3234b35be5be362ffc`, based on `qa/release-blocker-retest` at `66548fcdbbd1777da9f6636070674f505b72988f`. Commit `cc06dc4` addresses QA-29 through QA-32. Commit `89d3871` addresses QA-33 through QA-36. All eight reproduced before editing and passed developer checks. The [smoke log](QA_SMOKE.md) includes test counts and timing.
+
+For the next independent pass, run `python -m unittest tests.qa_release_retest -v` separately from discovery. Use disposable storage, loopback access and a non-root account. Prioritize both media swaps and both replacement CSV schemas. Also check a mixed session retry, recovery after retention, duplicate MP3 and M4A writes, and interrupted writes with and without a matching saved outcome. Check the visible reason for skipped and review states in Chromium. Compare package preparation timing separately from transfer, decoding and enrichment.
+
+Earlier findings QA-2 through QA-6, QA-11, QA-15 and QA-17 remain open. Native Windows verification remains separate.
+
 ## Independent QA · 2026-12-22 · `4ac3b3a`
 
 **HOLD for QA-29 and QA-30.** The original QA-18 through QA-28 reproductions all pass at `task/qa-release-blockers` commit `4ac3b3af9288bf0bd6d2af467b367dc5e3801b22`. The two data loss cases below involve replacements at later points in the workflow. [The independent smoke log](QA_SMOKE.md) supersedes the earlier release assessments. New IDs describe observations at this revision without assuming when they first appeared.

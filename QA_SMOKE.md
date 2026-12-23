@@ -1,5 +1,23 @@
 # Smoke test log
 
+## Developer retest · 2026-12-23 · task/tagging-integrity
+
+Reproduced QA-29 through QA-36 at `66548fc` and retested the application at `89d3871`. The table records developer checks ahead of independent verification.
+
+| Finding | Outcome |
+|---|---|
+| QA-29 | Mutagen uses the same open recording for the input digest, tag edit and output digest. The worker checks that the path still identifies the open file. Replacements just before and just after the write retained their bytes and curated tags. Neither replacement was accepted on retry. |
+| QA-30 | Report replay checks the schema, tagging job ID, URL and output path under the report lock. A catalogue and a valid results CSV from another job survived byte-for-byte. The failed marker remained available. |
+| QA-31, QA-32 | A read-only report and a session with mixed results returned failure. Restoring access allowed replay without writing the media again. Automatic retention kept the required completed package after simulating eight days. |
+| QA-33 | Job Detail exposed skipped and review states with a reason. Successful writes retained the existing done status with a written indication. The service and API were tested. Browser rendering still needs independent verification. |
+| QA-34 | Two identical playlist entries produced two written report rows. A separate M4A probe counted one Mutagen write, verified the title and decoded the result. |
+| QA-35 | Interruption after identity refresh recovered the saved write. Interrupting before the outcome was recorded produced review status. Neither recovery repeated the edit. |
+| QA-36 | Package preparation used supplied or cached caption data. A throwing caption property did not prevent explicit metadata writes. A discovery test checks that neither lazy caption property is accessed. |
+
+**Regressions.** Discovery ran 159 tests with 148 passes and 11 PowerShell skips. CLI subprocess passed 5/5, recovery 24/24, release retest 16/16 and server restart 1/1. The release suite includes QA's original 12 probes and four new cases. Smoke stayed at 5/9 (QA-2, QA-3, QA-4, QA-6) and workflows at 22/25 (QA-11, QA-15, QA-17). The standalone 15-case HTTP suite and browser QA-5 were not rerun this cycle. The release suite did exercise short second ranges and restart with an active standalone worker.
+
+**Live timing.** Two fresh runs of the six-track UAF fixture completed 6/6 transfers and 6/6 prepared packages each. Used the download orchestrator with MP3, 48 kbps, no date prefix, isolated storage and prepare-only mode. Timed the package preparation call and counted pytubefix requests during that call. The final run took 0.7–1.1 ms per track with zero extra requests. This measurement excludes download, verification, worker execution and MusicBrainz enrichment. Native Windows and live enrichment were not verified.
+
 ## Independent QA · 2026-12-22 · release blocker retest
 
 **HOLD.** All eleven original QA-18 through QA-28 cases passed. Two additional controlled checks demonstrated data loss during a media replacement and a CSV retry. See [the handover](QA_DEV_HANDOVER.md) for QA-29 through QA-36 and proposed acceptance checks.
