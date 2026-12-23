@@ -22,6 +22,12 @@ class PresetService:
     def _snapshot(self, path: Path, document: preferences.PreferenceFile) -> dict:
         info = self.config.describe_preset_path(path)
         options, invalid = self.config.options_from_preferences(document.values)
+        # A missing or damaged slot identity belongs to the destination, even
+        # when the source draft or the generic preference fallback says default.
+        if info["kind"] == "custom" and (
+            "current_preset" not in document.values or "current_preset" in invalid
+        ):
+            options.current_preset = info["id"]
         warnings = []
         if document.status == "invalid":
             warnings.append("Unreadable JSON. Showing defaults. Replacing this file requires confirmation.")
@@ -60,8 +66,7 @@ class PresetService:
             if target["requires_confirmation"] and not confirm_replace:
                 raise ValueError("Confirm replacement of the damaged preset or choose another target.")
             # A Save As keeps the destination's identity and unrelated settings.
-            draft.current_preset = (target["options"]["current_preset"]
-                                    if "current_preset" in previous.values else preset_id)
+            draft.current_preset = target["options"]["current_preset"]
             values = {**previous.values, **draft.to_dict()}
             revision = preferences.publish_preferences(path, values, previous.revision)
             return self._snapshot(path, preferences.PreferenceFile(revision, "ready", values))

@@ -67,3 +67,18 @@ class PresetStorage(unittest.TestCase):
         with self.assertRaises(preferences.PresetConflict):
             self.service.save("default", DownloadOptions(), target["revision"])
         self.assertEqual(self.path.read_bytes(), b"")
+
+    def test_slot_identity_survives_save_as_or_is_repaired_from_catalog(self):
+        slot = self.path.parent / "slot.json"
+        with patch.object(preferences, "PATHS_TO_CUSTOM_PRESETS", (slot,)):
+            for identity, expected in ((None, "0"), (" ", "0"), (1, "0"), ("default", "default"), ("mix", "mix")):
+                with self.subTest(identity=identity):
+                    slot.write_text(json.dumps({"current_preset": identity, "extra": 7}))
+                    target = self.service.load("0")
+                    self.assertEqual(target["requires_confirmation"], expected == "0")
+                    self.assertEqual(target["options"]["current_preset"], expected)
+                    saved = self.service.save("0", DownloadOptions(current_preset="source"),
+                                              target["revision"], confirm_replace=True)
+                    self.assertEqual(saved, self.service.load("0"))
+                    self.assertEqual(saved["options"]["current_preset"], expected)
+                    self.assertEqual(json.loads(slot.read_bytes())["extra"], 7)
