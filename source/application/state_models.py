@@ -82,6 +82,7 @@ class JobItemStatus:
     error: str = ""
     tagging_package_path: str = ""
     tagging_status: str = ""
+    tagging_reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -94,6 +95,7 @@ class JobItemStatus:
             "error": self.error,
             "tagging_package_path": self.tagging_package_path,
             "tagging_status": self.tagging_status,
+            "tagging_reason": self.tagging_reason,
         }
 
     @classmethod
@@ -108,6 +110,7 @@ class JobItemStatus:
             error=str(payload.get("error", "") or ""),
             tagging_package_path=str(payload.get("tagging_package_path", "") or ""),
             tagging_status=str(payload.get("tagging_status", "") or ""),
+            tagging_reason=str(payload.get("tagging_reason", "") or ""),
         )
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -87,7 +88,19 @@ class DownloadJobService:
             detail.events = self.event_store.read_events(job_id=job_id)
             for item in detail.items:
                 if item.tagging_package_path:
-                    item.tagging_status = self._package_status(Path(item.tagging_package_path))
+                    package = Path(item.tagging_package_path)
+                    item.tagging_status = self._package_status(package)
+                    if item.tagging_status == "done":
+                        try:
+                            outcome = json.loads((package.parent.parent / "done" / package.name).read_text("utf-8"))
+                            state = outcome["state"]
+                            if state in {"skipped", "enriched", "review"}:
+                                item.tagging_status = state
+                                item.tagging_reason = (outcome.get("write_result") or {}).get("status", "")
+                            elif state == "written":
+                                item.tagging_reason = "Tags written"
+                        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                            item.tagging_status = "unknown"
             return detail
 
     def get_job_summary(self, job_id: str) -> JobSummary | None:
@@ -312,6 +325,7 @@ class DownloadJobService:
             error="; ".join(result.errors),
             tagging_package_path=str(result.tagging_package_path.resolve()) if result.tagging_package_path else "",
             tagging_status=result.tagging_state,
+            tagging_reason=result.tagging_reason,
         )
 
     @staticmethod

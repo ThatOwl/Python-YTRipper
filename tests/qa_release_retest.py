@@ -1,4 +1,5 @@
 """Independent follow-ups to the blocker fixes. Run apart from media-stub discovery."""
+import csv
 import json
 import os
 import subprocess
@@ -17,6 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 from mutagen.easyid3 import EasyID3
+from mutagen.mp4 import MP4
 from tests import qa_recovery as qa
 from tests import qa_retry_http as wire
 
@@ -111,6 +113,27 @@ class ReleaseRetest(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), self.written)
         self.assertEqual(self.status(), "report update failed")
 
+    def test_mixed_report_retries_propagate_failure(self):
+        self.pending_web("One", "Two")
+        with patch.object(self.worker.results_report, "update_from_package", side_effect=PermissionError()):
+            for package in self.queue.list_state_files("pending"):
+                self.worker.process_package_file(package)
+        first, second = qa.rows(self.report)
+        with self.report.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(first))
+            writer.writeheader()
+            writer.writerow(first)
+        session = self.queue.list_state_payloads("failed")[0]["session_id"]
+        retry = subprocess.run([
+            sys.executable, "source/run_tagging_worker.py", "retry-run", "--queue-dir", str(self.queue.base_dir),
+            "--session-id", session,
+        ], capture_output=True, text=True, timeout=15)
+        self.assertEqual(retry.returncode, 1, retry.stderr)
+        row, = qa.rows(self.report)
+        self.assertEqual(row["tag_state"], "written")
+        marker, = self.queue.list_state_payloads("failed")
+        self.assertEqual(marker["job_id"], second["job_id"])
+
     def test_report_retry_after_done_retention(self):
         self.blocked_report()
         # Age only the saved result past the 7-day limit. Its retry marker
@@ -186,6 +209,38 @@ class ReleaseRetest(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         row, = qa.rows(self.report)
         self.assertIn(row["tag_state"], ("written", "review"), row["tag_reason"])
+
+    def test_ambiguous_interruption_requires_review_without_rewriting(self):
+        self.pending_web("Song")
+        with patch("autotagging.runtime_tagging.worker.remember_download", side_effect=SystemExit()):
+            with self.assertRaises(SystemExit):
+                self.worker.process_package_file(self.package)
+        before = self.path.read_bytes()
+        with patch.object(self.worker.tag_writer, "write_candidate") as write:
+            self.worker.process_package_file(self.package, resume=True)
+            write.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(qa.rows(self.report)[0]["tag_state"], "review")
+        item = self.fx.jobs.get_job_detail(self.job).items[0]
+        self.assertEqual(item.tagging_status, "review")
+        self.assertIn("review", item.tagging_reason)
+
+    def test_m4a_repeated_recording_is_written_once(self):
+        self.fx.opts.audio_mp3 = False
+        self.pending_web("Song")
+        # A second occurrence uses the same source, destination and tagging session.
+        duplicate = self.queue.read_package(self.package)
+        duplicate["job_id"] = "another-occurrence"
+        other = self.package.with_name("another-occurrence.json")
+        self.queue.write_package(other, duplicate)
+        with patch.object(self.worker.tag_writer, "write_candidate",
+                          wraps=self.worker.tag_writer.write_candidate) as write:
+            self.worker.process_package_file(self.package)
+            self.worker.process_package_file(other)
+            write.assert_called_once()
+        self.assertEqual(MP4(self.path)["©nam"], ["Song"])
+        self.assertEqual([r["tag_state"] for r in qa.rows(self.report)], ["written", "written"])
+        qa.decode(self.path)
 
     def test_replace_during_tagging(self):
         for when in ("before write", "after write"):

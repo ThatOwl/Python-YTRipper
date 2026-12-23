@@ -1679,6 +1679,7 @@ def render_index_html() -> str:
               <strong>${item.success === true ? "OK" : item.success === false ? "Fail" : "Pending"} | ${escapeHtml(item.label || item.source_url || item.item_id)}</strong>
               <div class="detail-meta">Status: ${escapeHtml(item.status)}</div>
               ${item.tagging_status ? `<div class="detail-meta">Tagging ${escapeHtml(item.tagging_status)}</div>` : ""}
+              ${item.tagging_reason ? `<div class="detail-meta">${escapeHtml(item.tagging_reason)}</div>` : ""}
               ${item.output_path ? `<div class="detail-meta">Output: ${escapeHtml(item.output_path)}</div>` : ""}
               ${item.error ? `<div class="detail-meta">Error: ${escapeHtml(item.error)}</div>` : ""}
             </li>`

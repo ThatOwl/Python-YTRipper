@@ -1,3 +1,4 @@
+import inspect
 import json
 import re
 import uuid
@@ -102,20 +103,35 @@ class TaggingPackageBuilder:
         )
 
     def _build_source_snapshot(self, video_obj: Any) -> TaggingSourceSnapshot:
-        captions = self._get_first_present(video_obj, "captions", "caption_tracks")
-        metadata = self._get_first_present(video_obj, "metadata", "vid_metadata")
-        chapters = getattr(video_obj, "chapters", None)
+        # Pytubefix caption properties make a separate player request on
+        # every access. Use supplied fields and already loaded responses only.
+        info = self._cached_field(video_obj, "_vid_info") or {}
+        details = info.get("videoDetails") or {}
+        thumbnails = (details.get("thumbnail") or {}).get("thumbnails") or []
+        captions = self._cached_field(video_obj, "captions", "caption_tracks")
+        if captions is None:
+            renderer = (info.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {}
+            captions = renderer.get("captionTracks")
+        metadata = self._cached_field(video_obj, "metadata", "vid_metadata", "_metadata")
+        chapters = self._cached_field(video_obj, "chapters")
+        published = self._cached_field(video_obj, "publish_date", "_publish_date")
+        if self._cached_field(video_obj, "_initial_data", "_watch_html"):
+            metadata = metadata or self._optional_field(video_obj, "metadata")
+            chapters = chapters or self._optional_field(video_obj, "chapters")
+        if self._cached_field(video_obj, "_watch_html"):
+            published = published or self._optional_field(video_obj, "publish_date")
 
         return TaggingSourceSnapshot(
             url=str(getattr(video_obj, "watch_url", "") or ""),
             video_id=str(getattr(video_obj, "video_id", "") or ""),
             title=str(getattr(video_obj, "title", "") or ""),
             author=str(getattr(video_obj, "author", "") or ""),
-            channel_id=str(getattr(video_obj, "channel_id", "") or ""),
-            publish_date=self._stringify_date(getattr(video_obj, "publish_date", None)),
-            thumbnail_url=str(getattr(video_obj, "thumbnail_url", "") or ""),
-            description=str(getattr(video_obj, "description", "") or ""),
-            keywords=self._normalize_keywords(getattr(video_obj, "keywords", None)),
+            channel_id=str(self._cached_field(video_obj, "channel_id") or details.get("channelId") or ""),
+            publish_date=self._stringify_date(published),
+            thumbnail_url=str(self._cached_field(video_obj, "thumbnail_url")
+                              or (thumbnails[-1].get("url") if thumbnails else "") or ""),
+            description=str(self._cached_field(video_obj, "description") or details.get("shortDescription") or ""),
+            keywords=self._normalize_keywords(self._cached_field(video_obj, "keywords") or details.get("keywords")),
             metadata=_json_safe(metadata),
             captions_available=bool(captions),
             caption_track_count=self._count_if_sized(captions),
@@ -123,12 +139,19 @@ class TaggingPackageBuilder:
         )
 
     @staticmethod
-    def _get_first_present(obj: Any, *attribute_names: str) -> Any:
-        for attribute_name in attribute_names:
-            value = getattr(obj, attribute_name, None)
-            if value:
+    def _cached_field(obj: Any, *names: str) -> Any:
+        for name in names:
+            value = inspect.getattr_static(obj, name, None)
+            if value is not None and not hasattr(type(value), "__get__"):
                 return value
         return None
+
+    @staticmethod
+    def _optional_field(obj: Any, name: str) -> Any:
+        try:
+            return getattr(obj, name, None)
+        except Exception:
+            return None
 
     @staticmethod
     def _stringify_date(value: Any) -> str:

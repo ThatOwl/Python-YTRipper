@@ -15,7 +15,7 @@ def _utc_now_iso() -> str:
 class TaggingReviewStore:
     """Persist lightweight operator review decisions and tag overrides."""
 
-    RETRYABLE_STATES = ("failed", "skipped", "enriched")
+    RETRYABLE_STATES = ("failed", "skipped", "enriched", "review")
 
     def __init__(self, base_dir: Path | str | None = None):
         if base_dir is None:

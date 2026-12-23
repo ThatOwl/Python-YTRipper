@@ -3,7 +3,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
-from autotagging.runtime_tagging.media_identity import digest_handle, remember_download
+from autotagging.runtime_tagging.media_identity import (
+    digest_handle, matching_write, remember_download, write_identity,
+)
 
 from utility.path_lock import package_lock, publication_lock
 from utility.logger import get_logger
@@ -118,7 +120,7 @@ class TaggingWorker:
         payload = self.queue_store.read_package(processing_path)
         if payload.get("report_only"):
             return self._retry_report(processing_path, payload)
-        if payload.get("state") in {"written", "skipped", "enriched", "done", "failed"}:
+        if payload.get("state") in {"written", "skipped", "enriched", "done", "failed", "review"}:
             # Restart after persisting the outcome but before publishing the report.
             return self._finish_package(processing_path, payload)
         payload = self.queue_store.update_state(payload, "processing")
@@ -134,27 +136,34 @@ class TaggingWorker:
         )
 
         try:
-            payload = self._apply_title_normalization(payload)
-            completed_actions = list(payload.get("completed_actions", []))
-            if "normalize_title" not in completed_actions:
-                completed_actions.append("normalize_title")
-            payload = self._resolve_candidates(payload)
-            if "resolve_candidates" not in completed_actions:
-                completed_actions.append("resolve_candidates")
-            payload = self._maybe_apply_playlist_artist_memory(payload)
-            payload["completed_actions"] = completed_actions
-            payload, was_enriched = self._maybe_enrich_candidate(payload)
-            if was_enriched:
+            if not payload.get("write_prepared"):
+                payload = self._apply_title_normalization(payload)
                 completed_actions = list(payload.get("completed_actions", []))
-                if "enrich_candidate" not in completed_actions:
-                    completed_actions.append("enrich_candidate")
-            payload["completed_actions"] = completed_actions
+                if "normalize_title" not in completed_actions:
+                    completed_actions.append("normalize_title")
+                payload = self._resolve_candidates(payload)
+                if "resolve_candidates" not in completed_actions:
+                    completed_actions.append("resolve_candidates")
+                payload = self._maybe_apply_playlist_artist_memory(payload)
+                payload["completed_actions"] = completed_actions
+                payload, was_enriched = self._maybe_enrich_candidate(payload)
+                if was_enriched:
+                    completed_actions = list(payload.get("completed_actions", []))
+                    if "enrich_candidate" not in completed_actions:
+                        completed_actions.append("enrich_candidate")
+                payload["completed_actions"] = completed_actions
+                if ("autotag" in payload.get("requested_actions", [])
+                        and payload.get("resolved_tags", {}).get("write_allowed")):
+                    # Keep the exact candidate across a crash, even if remote
+                    # enrichment would produce a different answer on restart.
+                    self.queue_store.write_package(processing_path, {**payload, "write_prepared": True})
             payload, final_state = self._maybe_write_tags(payload)
         except Exception as exc:
             final_state = "failed"
             payload.setdefault("errors", []).append(str(exc))
             logger.warning("Failed tagging package: %s (%s)", processing_path, exc)
 
+        payload.pop("write_prepared", None)
         payload = self.queue_store.update_state(payload, final_state)
         self.queue_store.write_package(processing_path, payload)
         return self._finish_package(processing_path, payload)
@@ -386,23 +395,41 @@ class TaggingWorker:
             return payload, "skipped"
 
         candidate_obj = TagCandidate.from_dict(candidate)
-        digest = payload.get("media_sha256")
-        path = Path(payload.get("final_output_path", ""))
-        # Pass the verified open file through Mutagen. Reopening its name here
-        # would allow a rename to redirect either the write or the identity update.
+        path = Path(payload["final_output_path"])
+        queue_dir = self.queue_store.base_dir
+        # The same descriptor stays open through validation, Mutagen and the
+        # post-write digest. No replacement can redirect the write or its receipt.
         with publication_lock(path), path.open("r+b") as handle:
-            if digest_handle(path, handle) != digest:
+            current = digest_handle(path, handle)
+            prior = matching_write(queue_dir, path, handle, current, payload)
+            if prior:
+                payload["media_sha256"] = current
+                payload["write_result"] = prior
+            elif current != payload["media_sha256"]:
+                if payload.get("write_prepared"):
+                    payload["write_result"] = {
+                        "success": False, "wrote_fields": [],
+                        "status": "Interrupted tag write could not be verified. Manual review required.",
+                    }
+                    return payload, "review"
                 raise ValueError(f"Media changed since download. Refusing automatic tag write: {path}")
-            result = self.tag_writer.write_candidate(handle, candidate_obj)
-            payload["write_result"] = result.to_dict()
-            if result.success:
-                handle.flush()
-                payload["media_sha256"] = digest_handle(path, handle)
-                try:
-                    remember_download(self.queue_store.base_dir, path, payload["source"]["url"], payload["media_sha256"])
-                except OSError as exc:
-                    logger.warning("Could not refresh download identity: %s", exc)
-        if result.success:
+            else:
+                result = self.tag_writer.write_candidate(handle, candidate_obj)
+                if result.success:
+                    handle.flush()
+                    digest = digest_handle(path, handle)
+                    receipt = {
+                        "identity": write_identity(payload, handle),
+                        "input_sha256": payload["media_sha256"],
+                        "result": result.to_dict(),
+                    }
+                    payload["media_sha256"] = digest
+                    try:
+                        remember_download(queue_dir, path, payload["source"]["url"], digest, receipt=receipt)
+                    except OSError as exc:
+                        logger.warning("Could not refresh download identity: %s", exc)
+                payload["write_result"] = result.to_dict()
+        if payload["write_result"]["success"]:
             completed_actions = list(payload.get("completed_actions", []))
             if "write_tags" not in completed_actions:
                 completed_actions.append("write_tags")
@@ -410,14 +437,14 @@ class TaggingWorker:
             self.queue_store.event_logger.emit_package_event(
                 "tag_write_succeeded",
                 payload,
-                wrote_fields=list(result.wrote_fields),
+                wrote_fields=list(payload["write_result"]["wrote_fields"]),
             )
             return payload, "written"
 
         self.queue_store.event_logger.emit_package_event(
             "tag_write_failed",
             payload,
-            reason=result.status,
+            reason=payload["write_result"]["status"],
         )
         return payload, "failed"
 

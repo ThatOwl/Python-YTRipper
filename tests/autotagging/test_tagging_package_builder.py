@@ -29,6 +29,22 @@ class _DummyVideo:
 
 
 class TestTaggingPackageBuilder(unittest.TestCase):
+    def test_optional_caption_properties_are_never_requested(self):
+        class Video(_DummyVideo):
+            _vid_info = {"captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{}]}}}
+
+            @property
+            def captions(self):
+                raise AssertionError("Unexpected remote caption lookup")
+
+            @property
+            def caption_tracks(self):
+                raise AssertionError("Unexpected remote track lookup")
+
+        snapshot = TaggingPackageBuilder()._build_source_snapshot(Video())
+        self.assertEqual(snapshot.caption_track_count, 1)
+        self.assertEqual(snapshot.metadata, Video.metadata)
+
     def test_build_package_and_write_pending_json(self):
         builder = TaggingPackageBuilder()
         options = DownloadOptions(audio_only=True, prepare_tagging=True)

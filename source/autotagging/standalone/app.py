@@ -409,8 +409,8 @@ class TaggingStandaloneCLI:
         review_list_parser.add_argument(
             "--states",
             nargs="+",
-            choices=("failed", "skipped", "enriched"),
-            default=["failed", "skipped", "enriched"],
+            choices=("failed", "skipped", "enriched", "review"),
+            default=["failed", "skipped", "enriched", "review"],
             help="Package states to include in review output",
         )
 
