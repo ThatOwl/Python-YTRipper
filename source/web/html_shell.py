@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import json
+
+from .output_choices import OUTPUT_CHOICES
+
 
 def render_index_html() -> str:
-    return """<!doctype html>
+    page = """<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -756,7 +760,7 @@ def render_index_html() -> str:
           <h1>Python-YTRipper Web UI</h1>
           <p>
             This is the first working web shell for the downloader. It is intentionally simple:
-            inspect a video or playlist URL, tweak session settings, start a job, and watch the job list grow.
+            inspect a video or playlist URL, choose settings for this tab, start a job, and watch the job list grow.
           </p>
         </div>
         <button id="theme-toggle-btn" class="secondary inline-button" type="button" aria-pressed="false">Dark Mode</button>
@@ -790,6 +794,10 @@ def render_index_html() -> str:
           <button id="inspect-btn" class="secondary" type="button" disabled>Inspect URL</button>
           <button id="download-btn" type="button" disabled>Start Job</button>
         </div>
+        <div id="draft-effects" class="field-note" style="overflow-wrap:anywhere"></div>
+        <div id="start-status" role="status" class="action-banner">Loading settings...</div>
+        <button id="retry-config" type="button" class="secondary" hidden>Retry loading settings</button>
+        <button id="refresh-jobs" type="button" class="secondary" hidden>Refresh history</button>
         <div id="inspect-state" class="subtle-card">
           <div class="subtle-card-head">
             <div class="subtle-card-title">Inspection Guidance</div>
@@ -807,12 +815,17 @@ def render_index_html() -> str:
       </div>
 
       <div class="panel stack">
-        <h2>Session Config</h2>
+        <h2>Settings for this tab</h2>
         <div id="config-source-banner" class="action-banner">Loading config source...</div>
         <div id="config-sync-banner" class="action-banner">Checking save target state...</div>
+        <div>
+          <label for="output-select">Output</label>
+          <select id="output-select">
+            <option value="" disabled>Choose an output to resolve conflicting settings</option>
+            __CHOICES__
+          </select>
+        </div>
         <div class="toggles-grid">
-          <label><input id="audio-only" type="checkbox" /> Audio only</label>
-          <label><input id="audio-mp3" type="checkbox" /> Convert to MP3</label>
           <label><input id="autotag" type="checkbox" /> Autotag</label>
           <label><input id="save-results" type="checkbox" /> Save results</label>
           <label><input id="no-dir-date" type="checkbox" /> Do not prefix playlist folder with date</label>
@@ -823,12 +836,12 @@ def render_index_html() -> str:
             <input id="download-dir" placeholder="~/Downloads/RipperDownloads" />
           </div>
           <div>
-            <label for="preset-select">Load preset</label>
+            <label for="preset-select">Load shared preset</label>
             <select id="preset-select"></select>
-            <div class="field-note">Loading a preset replaces the in-memory session immediately. Save Config controls what gets written back to disk.</div>
+            <div class="field-note">Loading replaces this draft and shared defaults. Save writes the shared settings, which other tabs can change.</div>
           </div>
           <div>
-            <label for="quality-select">Quality</label>
+            <label for="quality-select">Video quality</label>
             <select id="quality-select">
               <option value="">Best available</option>
               <option value="high">High</option>
@@ -837,7 +850,16 @@ def render_index_html() -> str:
             </select>
           </div>
           <div>
-            <label for="resolution-select">Max resolution</label>
+            <label for="audio-quality-select">Audio quality</label>
+            <select id="audio-quality-select">
+              <option value="">Best available</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <div>
+            <label for="resolution-select">Preferred resolution (may be exceeded)</label>
             <select id="resolution-select">
               <option value="">Best available</option>
               <option value="144p">144p</option>
@@ -876,8 +898,8 @@ def render_index_html() -> str:
           </div>
         </div>
         <div class="row">
-          <button id="save-config-btn" class="secondary" type="button">Save Config</button>
-          <button id="apply-session-btn" type="button">Apply Session Settings</button>
+          <button id="save-config-btn" class="secondary" type="button">Save shared settings</button>
+          <button id="apply-session-btn" type="button">Apply to shared session</button>
         </div>
         <div id="preset-guidance" class="subtle-card">
           <div class="subtle-card-head">
@@ -959,18 +981,28 @@ def render_index_html() -> str:
     const configFormNote = document.getElementById("config-form-note");
     const applySessionButton = document.getElementById("apply-session-btn");
     const saveConfigButton = document.getElementById("save-config-btn");
-    const sessionFieldIds = [
-      "audio-only",
-      "audio-mp3",
-      "autotag",
-      "save-results",
-      "no-dir-date",
-      "download-dir",
-      "quality-select",
-      "resolution-select",
-      "abr-select",
-      "fps-select",
-    ];
+    const startStatus = document.getElementById("start-status");
+    const retryConfig = document.getElementById("retry-config");
+    const refreshHistory = document.getElementById("refresh-jobs");
+    const outputSelect = document.getElementById("output-select");
+    const outputSettings = __OUTPUT_SETTINGS__;
+    const fields = {
+      "autotag": "autotag",
+      "save-results": "save_results",
+      "no-dir-date": "no_dir_date",
+      "download-dir": "default_download_directory",
+      "quality-select": "preferred_video_quality",
+      "audio-quality-select": "preferred_audio_quality",
+      "resolution-select": "preferred_resolution",
+      "abr-select": "preferred_abr",
+      "fps-select": "preferred_fps",
+    };
+    let draft = null;
+    let sharing = false;
+    let submitting = false;
+    let acceptedMessage = "";
+    let inputGeneration = 0;
+    let inspectionGeneration = 0;
     let selectedJobId = "";
     let validationTimer = null;
     let currentSessionState = null;
@@ -990,26 +1022,31 @@ def render_index_html() -> str:
       });
       if (!response.ok) {
         const text = await response.text();
-        throw new Error(text || `Request failed: ${response.status}`);
+        let detail = text;
+        try {
+          detail = JSON.parse(text)?.detail || text;
+        } catch {
+          // A proxy or older server may return plain text.
+        }
+        const message = Array.isArray(detail)
+          ? detail.map(issue => `${issue.loc.slice(1).join(".")} — ${issue.msg}`).join(" ")
+          : detail;
+        const error = new Error(message || `Request failed (${response.status})`);
+        error.status = response.status;
+        throw error;
       }
       return response.json();
     }
 
-    function collectSessionUpdates() {
-      const abrSelectValue = document.getElementById("abr-select").value;
-      return {
-        audio_only: document.getElementById("audio-only").checked,
-        audio_mp3: document.getElementById("audio-mp3").checked,
-        autotag: document.getElementById("autotag").checked,
-        save_results: document.getElementById("save-results").checked,
-        no_dir_date: document.getElementById("no-dir-date").checked,
-        preferred_video_quality: document.getElementById("quality-select").value,
-        preferred_audio_quality: document.getElementById("quality-select").value,
-        preferred_resolution: document.getElementById("resolution-select").value,
-        preferred_abr: abrSelectValue ? abrSelectValue.replace("kbps", "k") : "",
-        preferred_fps: Number(document.getElementById("fps-select").value || 0),
-        default_download_directory: document.getElementById("download-dir").value
-      };
+    function outputChoice(options) {
+      const normalized = { ...options, preferred_format: options.preferred_format.trim().toLowerCase().replace(/^\\./, "") };
+      return Object.keys(outputSettings).find(key => outputSettings[key].some(variant =>
+        Object.entries(variant).every(([field, value]) => normalized[field] === value)
+      )) || "";
+    }
+
+    function dirty() {
+      return draft && Object.keys(draft).some(key => draft[key] !== currentSessionState.options[key]);
     }
 
     function loadStoredTheme() {
@@ -1049,23 +1086,6 @@ def render_index_html() -> str:
       return normalized.endsWith("kbps")
         ? `${normalized.replace(/kbps$/, "")}k`
         : normalized;
-    }
-
-    function sessionUpdatesFromOptions(options = {}) {
-      const qualityValue = options.preferred_video_quality || options.preferred_audio_quality || "";
-      return {
-        audio_only: !!options.audio_only,
-        audio_mp3: !!options.audio_mp3,
-        autotag: !!options.autotag,
-        save_results: !!options.save_results,
-        no_dir_date: !!options.no_dir_date,
-        preferred_video_quality: qualityValue,
-        preferred_audio_quality: qualityValue,
-        preferred_resolution: options.preferred_resolution || "",
-        preferred_abr: normalizeAbrSelectValue(options.preferred_abr || ""),
-        preferred_fps: Number(options.preferred_fps || 0),
-        default_download_directory: options.default_download_directory || ""
-      };
     }
 
     function setBanner(element, message, tone = "") {
@@ -1115,7 +1135,6 @@ def render_index_html() -> str:
       const selectedPreset = findPresetById(presetSelect.value || "default");
       const loadedDetails = currentSessionState.preset_details || {};
       const loadedLabel = loadedDetails.loaded_label || "Default profile";
-      const loadedKind = loadedDetails.loaded_kind || "default";
       const saveTargetLabel = loadedDetails.save_target_label || "Default profile";
 
       if (!selectedPreset || selectedPreset.kind === "default") {
@@ -1123,7 +1142,7 @@ def render_index_html() -> str:
           "ok",
           "Default",
           "The default profile is your normal working config on this machine. Loading it restores your standard saved settings.",
-          `Current source: ${loadedLabel}. Save Config currently writes to ${saveTargetLabel}.`
+          `Current source: ${loadedLabel}. Last known shared save target is ${saveTargetLabel}.`
         );
         return;
       }
@@ -1132,7 +1151,7 @@ def render_index_html() -> str:
         setPresetGuidanceCard(
           "ok",
           "Custom",
-          `${selectedPreset.label} is an editable user slot. Loading it replaces the session immediately, and Save Config writes back to that same slot when it stays the active source.`,
+          `${selectedPreset.label} is an editable user slot. Loading it replaces shared defaults. Saving targets this slot while it remains active.`,
           `Current source: ${loadedLabel}. Selected load target: ${selectedPreset.label}.`
         );
         return;
@@ -1142,7 +1161,7 @@ def render_index_html() -> str:
         setPresetGuidanceCard(
           "warn",
           "Read-only starter",
-          `${selectedPreset.label} is an immutable starter preset. It is useful for one-shot setups, but Save Config will write your later edits to ${saveTargetLabel} instead of overwriting the preset itself.`,
+          `${selectedPreset.label} is read-only. The shared save target was ${saveTargetLabel} when loaded.`,
           `Current source: ${loadedLabel}. Selected load target: ${selectedPreset.label}.`
         );
         return;
@@ -1166,22 +1185,29 @@ def render_index_html() -> str:
     }
 
     function refreshConfigFormState() {
-      if (!currentSessionState) {
-        configFormNote.className = "field-note";
-        configFormNote.textContent = "Loading session config...";
-        applySessionButton.disabled = true;
-        return;
+      const locked = !draft || sharing;
+      presetSelect.disabled = locked;
+      outputSelect.disabled = locked;
+      for (const id of Object.keys(fields)) document.getElementById(id).disabled = locked;
+      applySessionButton.disabled = locked || !outputSelect.value;
+      saveConfigButton.disabled = locked || dirty();
+      if (draft) {
+        configFormNote.className = dirty() ? "field-note warn" : "field-note ok";
+        configFormNote.textContent = dirty()
+          ? "Start uses your edits. Apply only to share them before saving."
+          : "Start uses this tab. Other tabs can change shared settings and the save target.";
+        const save = document.getElementById("save-results");
+        save.checked = draft.autotag || draft.save_results;
+        save.disabled = locked || draft.autotag;
+        document.getElementById("draft-effects").textContent = [
+          outputSelect.selectedOptions[0].textContent,
+          draft.default_download_directory.trim() || "Enter a destination",
+          draft.prepare_tagging && !draft.autotag ? "Prepare tagging only" : "",
+          draft.autotag ? "Autotag enables Save results" : "",
+          draft.save_results || draft.autotag ? "Playlist CSV only. Single videos omit the CSV." : "",
+        ].filter(Boolean).join(" · ");
       }
-
-      const formSnapshot = JSON.stringify(collectSessionUpdates());
-      const sessionSnapshot = JSON.stringify(sessionUpdatesFromOptions(currentSessionState.options || {}));
-      const hasLocalChanges = formSnapshot !== sessionSnapshot;
-
-      configFormNote.className = hasLocalChanges ? "field-note warn" : "field-note ok";
-      configFormNote.textContent = hasLocalChanges
-        ? "Local form changes are waiting to be applied to this session."
-        : "Form matches the current in-memory session settings.";
-      applySessionButton.disabled = !hasLocalChanges;
+      updateUrlControls();
     }
 
     function renderConfigState(state) {
@@ -1190,45 +1216,51 @@ def render_index_html() -> str:
       const loadedLabel = presetDetails.loaded_label || "Default profile";
       const loadedKind = presetDetails.loaded_kind || "default";
       const saveTargetLabel = presetDetails.save_target_label || "Default profile";
-      const sourceMessage = loadedKind === "immutable"
-        ? `Loaded source: ${loadedLabel} preset. Immutable presets are read-only starters, so Save Config writes later edits to ${saveTargetLabel}.`
-        : loadedKind === "custom"
-          ? `Loaded source: ${loadedLabel}. Save Config writes back to this custom slot while it remains active.`
-          : `Loaded source: ${loadedLabel}. Save Config writes to this default working profile.`;
+      const sourceMessage = `Source: ${loadedLabel}${loadedKind === "immutable" ? " (read-only)" : ""}. Last known shared save target: ${saveTargetLabel}.`;
       const saveTone = configSync.has_unsaved_changes ? "warn" : "ok";
       const savePath = presetDetails.save_target_path || "";
 
       setBanner(configSourceBanner, sourceMessage, loadedKind === "immutable" ? "warn" : "ok");
       setBanner(
         configSyncBanner,
-        `${configSync.status_label || `Save Config writes to ${saveTargetLabel}.`}${savePath ? ` Target: ${savePath}` : ""}`,
+        `${configSync.status_label || `Save shared settings writes to ${saveTargetLabel}.`}${savePath ? ` Target: ${savePath}` : ""}`,
         saveTone
       );
-      saveConfigButton.disabled = false;
       syncPresetSelection();
       refreshConfigFormState();
       renderPresetGuidance();
     }
 
     function applySessionState(state) {
+      const options = state.options;
+      const required = [...Object.values(fields), "current_preset", "show_preset", "visible_loglevel",
+        "audio_only", "audio_mp3", "preferred_format", "donotconvert", "prepare_tagging"];
+      if (!options || required.some(key => options[key] == null) ||
+          typeof options.default_download_directory !== "string" || typeof options.preferred_format !== "string") {
+        throw new Error("Incomplete session settings. Restart the server and retry.");
+      }
       currentSessionState = state;
-      const options = state.options || {};
-      document.getElementById("audio-only").checked = !!options.audio_only;
-      document.getElementById("audio-mp3").checked = !!options.audio_mp3;
-      document.getElementById("autotag").checked = !!options.autotag;
-      document.getElementById("save-results").checked = !!options.save_results;
-      document.getElementById("no-dir-date").checked = !!options.no_dir_date;
-      document.getElementById("download-dir").value = options.default_download_directory || "";
-      document.getElementById("quality-select").value = options.preferred_video_quality || options.preferred_audio_quality || "";
-      document.getElementById("resolution-select").value = options.preferred_resolution || "";
-      document.getElementById("abr-select").value = normalizeAbrSelectValue(options.preferred_abr || "");
-      document.getElementById("fps-select").value = String(options.preferred_fps || 0);
+      draft = { ...options };
+      outputSelect.value = outputChoice(draft);
+      for (const [id, key] of Object.entries(fields)) {
+        const field = document.getElementById(id);
+        if (field.type === "checkbox") field.checked = draft[key];
+        else field.value = key === "preferred_abr" ? normalizeAbrSelectValue(draft[key]) : draft[key];
+      }
       renderConfigState(state);
     }
 
     async function loadSessionState() {
-      const state = await api("/api/session-config");
-      applySessionState(state);
+      retryConfig.hidden = true;
+      refreshConfigFormState();
+      setBanner(startStatus, "Loading settings...");
+      try {
+        applySessionState(await api("/api/session-config"));
+        setBanner(startStatus, "Start uses this tab’s settings. No Apply or Save needed.");
+      } catch (error) {
+        setBanner(startStatus, `Could not load settings. ${error.message}`, "fail");
+        retryConfig.hidden = false;
+      }
     }
 
     function escapeHtml(value) {
@@ -1517,6 +1549,11 @@ def render_index_html() -> str:
         return;
       }
 
+      if (urlStatus.classList.contains("fail")) {
+        setInspectionGuidance("failed", "Check URL", urlStatus.textContent, "Enter a YouTube video or playlist link.");
+        return;
+      }
+
       if (!currentUrlValidation.valid || currentUrlValidation.url !== currentUrl) {
         setInspectionGuidance(
           "validating",
@@ -1534,17 +1571,7 @@ def render_index_html() -> str:
           currentUrlValidation.isPlaylist
             ? "This playlist URL is locally valid. Inspect URL can fetch a title and rough item preview before download."
             : "This video URL is locally valid. Inspect URL can fetch a title and accessibility preview before download.",
-          "Start Job is already available because local validation passed."
-        );
-        return;
-      }
-
-      if (lastInspection.url !== currentUrl) {
-        setInspectionGuidance(
-          "partial",
-          "Stale preview",
-          "The current input differs from the last inspected URL. Re-run Inspect URL if you want the Inspector panel to match this input.",
-          `Last inspected at ${lastInspection.checkedAtLabel}. Start Job still uses the URL currently in the input field.`
+          "Start also needs a destination and compatible output settings."
         );
         return;
       }
@@ -1576,8 +1603,9 @@ def render_index_html() -> str:
       const hasUrl = !!urlInput.value.trim();
       const sameUrl = currentUrlValidation.url === urlInput.value.trim();
       const canUseUrl = hasUrl && sameUrl && currentUrlValidation.valid;
-      inspectButton.disabled = !hasUrl;
-      downloadButton.disabled = !canUseUrl;
+      inspectButton.disabled = !canUseUrl;
+      downloadButton.disabled = !canUseUrl || submitting || refreshHistory.disabled || sharing || !draft ||
+        !outputSelect.value || !draft.default_download_directory.trim();
       refreshInspectionGuidance();
     }
 
@@ -1596,7 +1624,7 @@ def render_index_html() -> str:
         return;
       }
 
-      if (!result.looks_like_youtube_url) {
+      if (!result.looks_like_youtube_url || result.supported === false) {
         urlStatus.className = "pill fail";
         urlStatus.textContent = "This does not look like a supported YouTube URL.";
         updateUrlControls();
@@ -1610,32 +1638,19 @@ def render_index_html() -> str:
       updateUrlControls();
     }
 
-    async function validateUrlLocally() {
-      const url = urlInput.value.trim();
-      currentUrlValidation = {
-        url,
-        valid: false,
-        isPlaylist: false,
-      };
-
-      if (!url) {
-        renderUrlValidation({ url: "" });
-        return;
-      }
-
-      renderUrlValidation({ url }, true);
+    async function validateUrlLocally(url, generation) {
       const result = await api("/api/url/inspect", {
         method: "POST",
         body: JSON.stringify({ url, remote_check: false, fetch_info: false })
       });
 
-      if (urlInput.value.trim() !== url) {
+      if (generation !== inputGeneration || urlInput.value.trim() !== url) {
         return;
       }
 
       currentUrlValidation = {
         url,
-        valid: !!result.looks_like_youtube_url,
+        valid: !!result.looks_like_youtube_url && result.supported !== false,
         isPlaylist: !!result.is_playlist,
       };
       renderUrlValidation(result);
@@ -1692,6 +1707,7 @@ def render_index_html() -> str:
           ).join("")}</ol>`
         : '<p class="note">No lifecycle events recorded yet.</p>';
 
+      const optionsOpen = jobDetailOutput.querySelector("details[open]") !== null;
       jobDetailOutput.className = "";
       jobDetailOutput.innerHTML = `
         <div class="detail-grid">
@@ -1710,6 +1726,9 @@ def render_index_html() -> str:
             </div>
           </div>
           <div class="detail-block">
+            <details ${optionsOpen ? "open" : ""}><summary>Accepted options</summary>
+              <pre>${escapeHtml(JSON.stringify(summary.option_snapshot || {}, null, 2))}</pre>
+            </details>
             <h3>Items</h3>
             ${itemMarkup}
           </div>
@@ -1769,44 +1788,50 @@ def render_index_html() -> str:
       }
     }
 
-    applySessionButton.addEventListener("click", async () => {
-      const state = await api("/api/session-config", {
-        method: "POST",
-        body: JSON.stringify({ updates: collectSessionUpdates() })
-      });
-      applySessionState(state);
-      setActionMessage("Applied current form values to the session. Save Config if you want them written to disk.", "ok");
-    });
-
-    saveConfigButton.addEventListener("click", async () => {
-      const payload = await api("/api/presets/save", {
-        method: "POST",
-        body: JSON.stringify({ save_config: "true" })
-      });
-      if (payload.state) {
-        applySessionState(payload.state);
+    async function share(path, body) {
+      sharing = true;
+      refreshConfigFormState();
+      try {
+        const payload = await api(path, { method: "POST", body: JSON.stringify(body) });
+        if (path === "/api/presets/save") {
+          // A legacy save echoes the shared session, which can belong to another tab.
+          if (!payload.saved) throw new Error("The shared settings were not saved.");
+          setBanner(configSyncBanner, `Shared settings saved to ${payload.path}.`, "ok");
+          setActionMessage(`Saved shared settings to ${payload.path}. This draft is unchanged.`, "ok");
+        } else {
+          applySessionState(payload);
+          setActionMessage("Updated shared session settings.", "ok");
+        }
+      } catch (error) {
+        syncPresetSelection();
+        setActionMessage(`Shared settings request failed. ${error.message}`, "fail");
+      } finally {
+        sharing = false;
+        refreshConfigFormState();
       }
-      setActionMessage(
-        payload.path
-          ? `Saved session config to ${payload.path}.`
-          : "Session config did not need to be written.",
-        "ok"
-      );
+    }
+
+    applySessionButton.addEventListener("click", () => share("/api/session-config", { updates: draft }));
+    saveConfigButton.addEventListener("click", () => share("/api/presets/save", { save_config: "true" }));
+    presetSelect.addEventListener("change", () => {
+      if (dirty() && !confirm("Discard this tab’s edits and load the preset into the shared session?")) {
+        syncPresetSelection();
+        return;
+      }
+      share("/api/presets/load", { preset_id: presetSelect.value });
     });
 
-    presetSelect.addEventListener("change", async () => {
-      renderPresetGuidance();
-      const state = await api("/api/presets/load", {
-        method: "POST",
-        body: JSON.stringify({ preset_id: presetSelect.value })
+    outputSelect.addEventListener("change", () => {
+      Object.assign(draft, outputSettings[outputSelect.value][0]);
+      refreshConfigFormState();
+    });
+    for (const [id, key] of Object.entries(fields)) {
+      const field = document.getElementById(id);
+      field.addEventListener("input", () => {
+        draft[key] = field.type === "checkbox" ? field.checked
+          : key === "preferred_fps" ? Number(field.value) : field.value;
+        refreshConfigFormState();
       });
-      applySessionState(state);
-      setActionMessage(`Loaded ${state.preset_details?.loaded_label || "default profile"} into the session.`, "ok");
-    });
-
-    for (const fieldId of sessionFieldIds) {
-      document.getElementById(fieldId).addEventListener("input", refreshConfigFormState);
-      document.getElementById(fieldId).addEventListener("change", refreshConfigFormState);
     }
 
     themeToggleButton.addEventListener("click", () => {
@@ -1817,27 +1842,41 @@ def render_index_html() -> str:
 
     urlInput.addEventListener("input", () => {
       clearTimeout(validationTimer);
-      updateUrlControls();
+      const generation = ++inputGeneration;
+      ++inspectionGeneration;
+      currentUrlValidation = { url: "", valid: false, isPlaylist: false };
+      if (lastInspection) setActionMessage("URL changed. Inspect again for a new preview.");
+      lastInspection = null;
+      inspectSummary.textContent = "No current preview.";
+      inspectReadable.textContent = "";
+      inspectOutput.textContent = "";
+      const url = urlInput.value.trim();
+      renderUrlValidation({ url }, !!url);
+      if (!url) return;
       validationTimer = setTimeout(() => {
-        validateUrlLocally().catch(error => {
-          renderUrlValidation({ url: urlInput.value.trim() });
-          setActionMessage(`URL validation failed: ${String(error)}`, "fail");
+        validateUrlLocally(url, generation).catch(error => {
+          if (generation !== inputGeneration) return;
+          urlStatus.className = "pill fail";
+          urlStatus.textContent = `URL validation failed. ${error.message} Edit the URL to retry.`;
+          updateUrlControls();
         });
       }, 600);
     });
 
     inspectButton.addEventListener("click", async () => {
       const url = urlInput.value.trim();
-      const payload = await api("/api/url/inspect", {
-        method: "POST",
-        body: JSON.stringify({ url, remote_check: true, fetch_info: true })
-      });
-      currentUrlValidation = {
-        url,
-        valid: !!payload.looks_like_youtube_url,
-        isPlaylist: !!payload.is_playlist,
-      };
-      renderUrlValidation(payload);
+      const generation = ++inspectionGeneration;
+      let payload;
+      try {
+        payload = await api("/api/url/inspect", {
+          method: "POST",
+          body: JSON.stringify({ url, remote_check: true, fetch_info: true })
+        });
+      } catch (error) {
+        if (generation !== inspectionGeneration) return;
+        payload = { url, error: error.message };
+      }
+      if (generation !== inspectionGeneration) return;
       lastInspection = {
         url,
         title: payload.title || "",
@@ -1849,7 +1888,7 @@ def render_index_html() -> str:
       setActionMessage(
         payload.title
           ? `Inspection loaded: ${payload.title}`
-          : "Inspection completed.",
+          : payload.error || "Inspection completed.",
         payload.error ? "fail" : "ok"
       );
       renderInspectionSummary(payload);
@@ -1858,24 +1897,61 @@ def render_index_html() -> str:
       refreshInspectionGuidance();
     });
 
-    downloadButton.addEventListener("click", async () => {
-      const url = urlInput.value.trim();
-      if (!currentUrlValidation.valid || currentUrlValidation.url !== url) {
-        setActionMessage("Validate a supported YouTube URL before starting a job.", "fail");
-        return;
+    retryConfig.addEventListener("click", loadSessionState);
+    refreshHistory.addEventListener("click", async () => {
+      refreshHistory.disabled = true;
+      updateUrlControls();
+      try {
+        await refreshJobs();
+        refreshHistory.hidden = true;
+        if (acceptedMessage) setBanner(startStatus, acceptedMessage, "ok");
+      } catch (error) {
+        jobsOutput.textContent = `History refresh failed. ${error.message}`;
+      } finally {
+        refreshHistory.disabled = false;
+        updateUrlControls();
       }
-      const job = await api("/api/jobs/download", {
-        method: "POST",
-        body: JSON.stringify({ url })
-      });
-      selectedJobId = job.job_id;
-      setActionMessage(
-        lastInspection && lastInspection.url === url
-          ? `Started ${job.job_kind || "download"} job ${job.job_id} for ${job.source_label || url}.`
-          : `Started ${job.job_kind || "download"} job ${job.job_id} for ${job.source_label || url}. No fresh inspection preview was loaded for this exact URL.`,
-        "ok"
-      );
-      await refreshJobs();
+    });
+
+    downloadButton.addEventListener("click", async () => {
+      updateUrlControls();
+      if (downloadButton.disabled) return;
+      const request = { url: urlInput.value.trim(), options: { ...draft } };
+      submitting = true;
+      acceptedMessage = "";
+      updateUrlControls();
+      refreshHistory.hidden = true;
+      setBanner(startStatus, "Submitting job...");
+      try {
+        const job = await api("/api/jobs", {
+          method: "POST",
+          body: JSON.stringify(request)
+        });
+        if (!job.job_id || !job.option_snapshot || !job.download_dir) throw new Error("Incomplete response.");
+        selectedJobId = job.job_id;
+        const output = outputChoice(job.option_snapshot);
+        const label = Array.from(outputSelect.options).find(option => option.value === output)?.textContent;
+        acceptedMessage = `Accepted job ${job.job_id} for ${request.url} · ${label} · ${job.download_dir}`;
+        setBanner(startStatus, acceptedMessage, "ok");
+        try {
+          await refreshJobs();
+        } catch {
+          setBanner(startStatus, `${acceptedMessage}. History refresh failed.`, "warn");
+          refreshHistory.hidden = false;
+        }
+      } catch (error) {
+        if ([404, 405].includes(error.status)) {
+          setBanner(startStatus, "This server does not support Start. Reload the page or restart the updated server.", "fail");
+        } else if ([400, 422].includes(error.status)) {
+          setBanner(startStatus, `Check the job settings. ${error.message}`, "fail");
+        } else {
+          setBanner(startStatus, `${error.message} Check history before retrying to avoid duplicate jobs.`, "fail");
+          refreshHistory.hidden = false;
+        }
+      } finally {
+        submitting = false;
+        updateUrlControls();
+      }
     });
 
     refreshHealth().catch(error => {
@@ -1894,8 +1970,8 @@ def render_index_html() -> str:
     });
     applyTheme(loadStoredTheme());
     updateUrlControls();
-    loadSessionState().catch(error => { inspectOutput.textContent = String(error); });
-    loadPresets().catch(error => { inspectOutput.textContent = String(error); });
+    loadSessionState();
+    loadPresets().catch(error => { setActionMessage(`Could not load presets. ${error.message}`, "fail"); });
     refreshJobs().catch(error => { jobsOutput.textContent = String(error); });
     setInterval(() => refreshHealth().catch(() => {}), 10000);
     setInterval(() => refreshJobs().catch(() => {}), 2000);
@@ -1903,3 +1979,8 @@ def render_index_html() -> str:
 </body>
 </html>
 """
+    choices = "".join(
+        f'<option value="{key}">{label}</option>' for key, (label, _) in OUTPUT_CHOICES.items()
+    )
+    settings = {key: variants for key, (_, variants) in OUTPUT_CHOICES.items()}
+    return page.replace("__CHOICES__", choices).replace("__OUTPUT_SETTINGS__", json.dumps(settings))

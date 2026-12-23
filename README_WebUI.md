@@ -1,6 +1,6 @@
 # Python-YTRipper Web UI
 
-Use the Web UI to download a YouTube video or playlist from your browser. The server runs on your computer and saves files in the download directory shown in **Session Config**.
+Use the Web UI to download a YouTube video or playlist from your browser. The server runs on your computer and saves files in the download directory shown in **Settings for this tab**.
 
 ## Launching the Web UI
 
@@ -22,10 +22,12 @@ The default browser opens when the local server responds. If no browser opens (f
 ## Download a video or playlist
 
 1. Check **Health & Status** for missing dependencies. After fixing a problem, select **Refresh Health** to check again.
-2. In **Session Config**, check the download directory and choose your audio or video options. If you change anything, select **Apply Session Settings** before starting the job.
+2. In **Settings for this tab**, choose Video, M4A, MP3, WebM or raw streams and check the download directory. Raw mode keeps original streams without conversion. If a preset requests conflicting outputs, choose one before starting. Audio and video quality are separate. The resolution preference can be exceeded.
 3. Paste one video or playlist link into **YouTube URL**. The app checks the URL format automatically.
 4. Optionally select **Inspect URL** to fetch a preview from YouTube. The **Inspector** shows available details such as the title and playlist item count. If you change the URL, inspect it again for a fresh preview.
-5. Select **Start Job**. The **Jobs** list updates automatically. Select a job to see its progress, output paths, individual items and events in **Job Detail**.
+5. Select **Start Job** once. It submits the URL and all settings in this tab as they were when you clicked. **No Apply or Save is needed.** The confirmation shows the job ID, output and expanded destination. Open **Job Detail** for the accepted options, progress, output paths, items and events.
+
+If initial settings fail to load, select **Retry loading settings**. If submission is uncertain, check **Jobs** before trying again. **Refresh history** only reads history. An accepted ID means the server already queued the job, even if history failed to load. If Start reports an older server, restart the updated server and reload the page.
 
 A playlist appears as one job. Check its individual items for failed downloads. The Web UI currently accepts one URL per job and has no pause or cancel controls. For batch input from a file, see the [CLI README](README.md).
 
@@ -33,15 +35,17 @@ A playlist appears as one job. Check its individual items for failed downloads. 
 
 **Job Detail** shows the playlist directory. With **Save results** enabled, the **Results file** points to a CSV in the download directory. It includes failed items. Single-video jobs follow the CLI convention and omit the CSV.
 
-**Autotag** starts a background worker for successful downloads from that job. Download status can be complete while the worker is still updating the CSV. Check each item's tagging status and reason in **Job Detail**. A completed download may show **skipped** or **review** for tagging. Inspect the recording before applying further edits if an interrupted write needs review. On restart, the server resumes unfinished packages recorded for completed web downloads. It leaves unrelated packages alone.
+**Autotag** enables **Save results** and starts a background worker for successful downloads from that job. Download status can be complete while the worker is still updating the CSV. Check each item's tagging status and reason in **Job Detail**. A completed download may show **skipped** or **review** for tagging. Inspect the recording before applying further edits if an interrupted write needs review. On restart, the server resumes unfinished packages recorded for completed web downloads. It leaves unrelated packages alone.
 
 Automatic tagging of existing files requires a matching source URL and SHA-256 digest in `runtime-tagging/media-identity/`. Older downloads, files edited outside the worker, and files whose identity record was removed may fail this check. Use a fresh destination to download a new copy safely. The worker checks the file contents again before writing.
 
 ### Presets and saved settings
 
-- **Load preset** immediately replaces the current session settings. Choose a preset before making edits.
-- **Apply Session Settings** makes your edits available to new jobs for this session.
-- **Save Config** writes the applied settings to disk. Check **Preset Guidance** for the save destination, especially when starting from a read-only preset.
+Each tab starts with a copy of the shared session. Other tabs can change the session while your draft and submitted jobs keep their settings. Reloading the page discards local edits.
+
+- **Load shared preset** replaces the shared session and this tab’s draft. Confirm before discarding local edits.
+- **Apply to shared session** makes this draft the default for newly opened tabs and legacy URL-only jobs.
+- **Save shared settings** writes the shared session to disk. Apply edits first to enable saving. Other tabs can change both the values and the save target after Apply. Avoid simultaneous preset edits until you finish saving. A read-only starter can redirect the save to the default profile.
 
 Use **Dark Mode** or **Light Mode** to switch themes. The browser remembers this choice separately from your download settings.
 
@@ -110,10 +114,15 @@ The Web UI and CLI share application services. The browser reads job state and e
 - `GET /api/presets`
 - `POST /api/presets/load`
 - `POST /api/presets/save`
-- `POST /api/url/inspect`
-- `POST /api/jobs/download`
+- `POST /api/url/inspect` includes `supported` for local Start eligibility.
+- `POST /api/jobs` accepts a JSON object with `url` and the complete `options` object from `GET /api/session-config`, including your edits. Use JSON booleans and an integer FPS of 0, 30 or 60. See the [request model](source/web/job_request.py) and [output combinations](source/web/output_choices.py).
+- `POST /api/jobs/download` is the legacy URL-only route. It uses shared defaults and ignores supplied options. The browser never falls back to this route.
 - `GET /api/jobs`
 - `GET /api/jobs/{job_id}`
+
+Start validates local URL syntax and settings before queuing. Invalid requests return HTTP 422 with field details. Remote availability is checked during execution. Success returns a job summary with `job_id`, `download_dir` and the normalized `option_snapshot` (for example, `128k` becomes `128kbps`). Start leaves shared settings and preset files unchanged.
+
+For offline regression tests, install Playwright, its Chromium browser and a FastAPI TestClient-compatible HTTP client in a development environment only. Run `python -m unittest tests.qa_web_jobs -v` and `python -m unittest tests.qa_browser -v` in separate processes from discovery.
 
 ### Validation history
 

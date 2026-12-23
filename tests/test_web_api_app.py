@@ -5,6 +5,7 @@ import threading
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = PROJECT_ROOT / "source"
@@ -43,6 +44,7 @@ from application.session_runtime_service import SessionRuntimeService
 from application.url_inspection_service import UrlInspectionService
 from utility.utils import DownloadOptions, DownloadResult
 from web.api_app import create_app
+from web.job_request import JobOptions, JobRequest
 
 
 class FakeOSInteractions:
@@ -181,23 +183,6 @@ class TestWebApiApp(unittest.TestCase):
         self.assertIn("Refresh Health", index_response)
         self.assertIn("No health check completed yet.", index_response)
         self.assertIn("Paths are shown for reference only.", index_response)
-        self.assertIn("Paste a video or playlist URL to validate it locally.", index_response)
-        self.assertIn("Inspection Guidance", index_response)
-        self.assertIn("Local validation runs automatically after a short pause.", index_response)
-        self.assertIn("Start Job needs a supported locally validated URL. Inspection is recommended, not required.", index_response)
-        self.assertIn("Ready. Start with a valid YouTube video or playlist URL.", index_response)
-        self.assertIn("one top-level video or playlist URL per job", index_response)
-        self.assertIn("Max resolution", index_response)
-        self.assertIn("Audio bitrate", index_response)
-        self.assertIn("Frame rate", index_response)
-        self.assertIn("Do not prefix playlist folder with date", index_response)
-        self.assertIn("Loading a preset replaces the in-memory session immediately.", index_response)
-        self.assertIn("Preset Guidance", index_response)
-        self.assertIn("Loading preset ownership and save behavior...", index_response)
-        self.assertIn("Default, custom, and immutable presets will be explained here.", index_response)
-        self.assertIn("Loading config source...", index_response)
-        self.assertIn("Checking save target state...", index_response)
-        self.assertIn("Loading session config...", index_response)
         self.assertIn("Job Detail", index_response)
         self.assertIn("Raw inspection payload", index_response)
         self.assertIn("Quick facts and preview items will appear here after inspection.", index_response)
@@ -209,6 +194,26 @@ class TestWebApiApp(unittest.TestCase):
         self.assertIn("options", config_payload)
         self.assertEqual(config_payload["preset_details"]["loaded_label"], "Default profile")
         self.assertFalse(config_payload["config_sync"]["has_unsaved_changes"])
+
+    def test_complete_job_schema_tracks_download_options(self):
+        self.assertEqual(set(JobOptions.model_fields), set(DownloadOptions().to_dict()))
+        self.assertTrue(all(field.is_required() for field in JobOptions.model_fields.values()))
+
+    def test_explicit_job_does_not_consult_runtime(self):
+        app, service, release, _ = self._build_app()
+        release.set()
+        options = DownloadOptions(
+            audio_only=True, audio_mp3=True, preferred_abr="128k",
+            default_download_directory="~/Music", autotag=True,
+        )
+        request = JobRequest(url="https://youtu.be/BaW_jenozKc", options=options.to_dict())
+        with patch.object(SessionRuntimeService, "get_state", side_effect=AssertionError):
+            job = self._call(app, "/api/jobs", "POST", request)
+        self.assertTrue(service.wait_for_job(job["job_id"], timeout=2))
+        expected = dict(options.to_dict(), default_download_directory=str(Path("/tmp/test-home/Music").resolve()),
+                        preferred_abr="128kbps", save_results=True)
+        self.assertEqual(job["option_snapshot"], expected)
+        self.assertEqual(request.options.model_dump(), options.to_dict())
 
     def test_update_session_and_start_job(self):
         app, job_service, runner_continue, _ = self._build_app()

@@ -1,50 +1,249 @@
-"""Reproduce out-of-order inspection in Chromium without a server or YouTube."""
+"""Chromium request timing and draft checks without a server or YouTube."""
 
 import unittest
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from source.utility.utils import DownloadOptions
 from source.web.html_shell import render_index_html
 
 
+FIRST = "https://youtu.be/aqz-KE-bpKQ"
+SECOND = "https://youtu.be/BaW_jenozKc"
+
+
 class BrowserSmoke(unittest.TestCase):
-    def test_slow_inspection_cannot_invalidate_new_url(self):
-        first = "https://youtu.be/aqz-KE-bpKQ"
-        second = "https://youtu.be/BaW_jenozKc"
-        pending = []
+    @classmethod
+    def setUpClass(cls):
+        pw = sync_playwright().start()
+        cls.addClassCleanup(pw.stop)
+        cls.browser = pw.chromium.launch()
+        cls.addClassCleanup(cls.browser.close)
 
-        def intercept(route):
-            path = urlsplit(route.request.url).path
-            if path == "/":
-                route.fulfill(content_type="text/html", body=render_index_html())
-            elif path == "/api/url/inspect":
-                data = route.request.post_data_json
-                if data["remote_check"]:
-                    pending.append(route)
-                else:
-                    route.fulfill(json={"url": data["url"], "looks_like_youtube_url": True})
+    def setUp(self):
+        self.page = self.browser.new_page()
+        self.addCleanup(self.page.close)
+        self.page.route("**/*", self.intercept)
+        self.options = DownloadOptions(default_download_directory="/tmp/initial").to_dict()
+        self.local_pending = False
+        self.fail_history = False
+        self.pending = []
+        self.posts = []
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.field = self.page.locator("#url")
+        self.start = self.page.locator("#download-btn")
+        self.status = self.page.locator("#start-status")
+        self.output = self.page.locator("#output-select")
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    def intercept(self, route):
+        request = route.request
+        path = urlsplit(request.url).path
+        if path == "/":
+            route.fulfill(content_type="text/html", body=render_index_html())
+        elif path == "/api/session-config":
+            route.fulfill(json={"options": self.options})
+        elif path == "/api/presets":
+            route.fulfill(json=[{"id": "ah", "label": "Audio High", "kind": "immutable"}])
+        elif path == "/api/url/inspect":
+            data = request.post_data_json
+            if data["remote_check"] or self.local_pending:
+                self.pending.append(route)
             else:
-                route.fulfill(json=[] if path in ("/api/jobs", "/api/presets") else {})
+                route.fulfill(json={"url": data["url"], "looks_like_youtube_url": True})
+        elif request.method == "POST":
+            self.posts.append(route)
+        elif path == "/api/jobs":
+            route.fulfill(status=503 if self.fail_history else 200, json=[])
+        else:
+            route.fulfill(json={})
 
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch()
-            page = browser.new_page()
-            page.route("**/*", intercept)
-            page.goto("http://qa.invalid/")
-            field = page.locator("#url")
-            start = page.locator("#download-btn")
-            field.fill(first)
-            expect(start).to_be_enabled()
-            with page.expect_request("**/api/url/inspect"):
-                page.locator("#inspect-btn").click()
-            field.fill(second)
-            expect(start).to_be_enabled()
-            self.assertEqual(len(pending), 1)
-            self.assertEqual(pending[0].request.post_data_json["url"], first)
-            with page.expect_response("**/api/url/inspect"):
-                pending[0].fulfill(json={"url": first, "looks_like_youtube_url": True, "title": "First"})
-            page.wait_for_load_state("networkidle")
-            self.assertEqual(field.input_value(), second)
-            self.assertTrue(start.is_enabled(), page.locator("#inspect-state-body").inner_text())
-            browser.close()
+    def open(self):
+        self.page.goto("http://qa.invalid/")
+        self.field.fill(FIRST)
+
+    def held_inspection(self):
+        # The request event can fire one event-loop turn before the route handler.
+        for _ in range(100):
+            if self.pending:
+                return self.pending.pop()
+            self.page.wait_for_timeout(10)
+        self.fail("Inspection was not intercepted")
+
+    def test_slow_inspection_cannot_invalidate_new_url(self):
+        self.open()
+        expect(self.start).to_be_enabled()
+        with self.page.expect_request("**/api/url/inspect"):
+            self.page.click("#inspect-btn")
+        self.field.fill(SECOND)
+        expect(self.start).to_be_enabled()
+        self.assertEqual(len(self.pending), 1)
+        route = self.held_inspection()
+        self.assertEqual(route.request.post_data_json["url"], FIRST)
+        with self.page.expect_response("**/api/url/inspect"):
+            route.fulfill(json={"url": FIRST, "looks_like_youtube_url": True, "title": "First"})
+        self.page.wait_for_load_state("networkidle")
+        self.assertEqual(self.field.input_value(), SECOND)
+        self.assertTrue(self.start.is_enabled(), self.page.locator("#inspect-state-body").inner_text())
+
+    def submit(self):
+        with self.page.expect_request("**/api/jobs"):
+            self.start.click()
+        return self.posts[-1]
+
+    def test_initialization_and_conflicting_raw_preset(self):
+        self.options = {}
+        self.open()
+        expect(self.page.locator("#url-status")).to_contain_text("Looks like")
+        expect(self.start).to_be_disabled()
+        self.options = DownloadOptions(audio_only=True, audio_mp3=True, donotconvert=True,
+                                       prepare_tagging=True, show_preset=True).to_dict()
+        self.page.click("#retry-config")
+        expect(self.output).to_have_value("")
+        expect(self.start).to_be_disabled()
+        self.output.select_option("raw-audio")
+        expect(self.start).to_be_enabled()
+        expect(self.page.locator("#draft-effects")).to_contain_text("Prepare tagging only")
+        self.page.fill("#download-dir", "/tmp/changed")
+        expect(self.page.locator("#save-config-btn")).to_be_disabled()
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.select_option("#preset-select", "ah")
+        expect(self.page.locator("#preset-select")).to_have_value("default")
+        route = self.submit()
+        self.assertEqual(route.request.post_data_json["options"], dict(
+            self.options, audio_mp3=False, default_download_directory="/tmp/changed",
+        ))
+        route.fulfill(status=422, json={"detail": [{"loc": ["body", "options", "preferred_fps"], "msg": "Bad FPS"}]})
+        expect(self.status).to_contain_text("options.preferred_fps")
+
+    def test_shared_save_response_and_failed_load_preserve_tab(self):
+        self.options.update(donotconvert=True, prepare_tagging=True, preferred_fps=60)
+        self.open()
+        expect(self.output).to_have_value("raw-video")
+        with self.page.expect_request("**/api/presets/save"):
+            self.page.click("#save-config-btn")
+        self.posts[-1].fulfill(json={
+            "saved": True, "path": "/tmp/shared.json",
+            "state": {"options": DownloadOptions(audio_only=True).to_dict()},
+        })
+        expect(self.start).to_be_enabled()
+        expect(self.output).to_have_value("raw-video")
+        self.page.fill("#download-dir", "/tmp/keep")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        with self.page.expect_request("**/api/presets/load"):
+            self.page.select_option("#preset-select", "ah")
+        self.posts[-1].fulfill(status=400, json={"detail": "Load failed"})
+        expect(self.page.locator("#preset-select")).to_have_value("default")
+        expect(self.page.locator("#download-dir")).to_have_value("/tmp/keep")
+        route = self.submit()
+        self.assertEqual(route.request.post_data_json["options"], dict(
+            self.options, default_download_directory="/tmp/keep",
+        ))
+        route.fulfill(status=503, json={"detail": "Unavailable"})
+        expect(self.status).to_contain_text("Unavailable")
+
+    def test_preserve_webm_and_choose_audio(self):
+        self.options.update(preferred_format="webm", preferred_audio_quality="low",
+                            preferred_video_quality="high", prepare_tagging=True)
+        self.open()
+        expect(self.output).to_have_value("webm")
+        self.page.fill("#download-dir", "/tmp/edited")
+        route = self.submit()
+        self.assertEqual(route.request.post_data_json["options"], dict(
+            self.options, default_download_directory="/tmp/edited",
+        ))
+        route.abort()
+        expect(self.status).to_contain_text("Check history")
+        for choice in ("mp3", "m4a", "video"):
+            self.output.select_option(choice)
+            route = self.submit()
+            opts = route.request.post_data_json["options"]
+            self.assertEqual((opts["audio_only"], opts["audio_mp3"], opts["preferred_format"],
+                              opts["donotconvert"]), (choice != "video", choice == "mp3", "", False))
+            route.fulfill(status=400, json={"detail": "Rejected"})
+            expect(self.start).to_be_enabled()
+
+    def test_pending_submit_and_history_failure(self):
+        self.open()
+        self.page.check("#autotag")
+        expect(self.page.locator("#save-results")).to_be_checked()
+        expect(self.page.locator("#draft-effects")).to_contain_text("Single videos omit")
+        with self.page.expect_request("**/api/jobs"):
+            self.start.dblclick()
+        expect(self.status).to_contain_text("Submitting")
+        self.field.fill(SECOND)
+        self.page.fill("#download-dir", "/tmp/later")
+        expect(self.page.locator("#url-status")).to_contain_text("Looks like")
+        expect(self.start).to_be_disabled()
+        self.assertEqual(len(self.posts), 1)
+        route = self.posts[0]
+        self.assertEqual(route.request.post_data_json["url"], FIRST)
+        self.assertEqual(route.request.post_data_json["options"], dict(self.options, autotag=True))
+        route.fulfill(status=503, json={"detail": "Storage full"})
+        expect(self.status).to_contain_text("Storage full")
+        expect(self.start).to_be_enabled()
+        self.fail_history = True
+        retry = self.submit()
+        retry.fulfill(json={"job_id": "job-123", "option_snapshot": retry.request.post_data_json["options"],
+                            "download_dir": "/tmp/later"})
+        expect(self.status).to_contain_text("History refresh failed")
+        expect(self.status).to_contain_text("job-123")
+        expect(self.page.locator("#download-dir")).to_have_value("/tmp/later")
+        self.fail_history = False
+        self.page.click("#refresh-jobs")
+        expect(self.page.locator("#refresh-jobs")).to_be_hidden()
+        expect(self.status).to_contain_text("job-123")
+        expect(self.status).not_to_contain_text("History refresh failed")
+        self.assertEqual(len(self.posts), 2)
+
+    def test_no_fallback_to_legacy_server(self):
+        self.open()
+        for code in (404, 405):
+            route = self.submit()
+            route.fulfill(status=code, json={"detail": "Old server"})
+            expect(self.status).to_contain_text("restart")
+            expect(self.start).to_be_enabled()
+        self.assertEqual([urlsplit(r.request.url).path for r in self.posts], ["/api/jobs"] * 2)
+
+    def test_superseded_local_and_remote_success_and_failure(self):
+        self.open()
+        expect(self.start).to_be_enabled()
+        for local in (True, False):
+            for status in (200, 503):
+                with self.subTest(local=local, status=status):
+                    if local:
+                        self.field.fill(SECOND)
+                        self.local_pending = True
+                        with self.page.expect_request("**/api/url/inspect"):
+                            self.field.fill(FIRST)
+                    else:
+                        with self.page.expect_request("**/api/url/inspect"):
+                            self.page.click("#inspect-btn")
+                    stale = self.held_inspection()
+                    self.local_pending = False
+                    self.assertEqual(stale.request.post_data_json["url"], FIRST)
+                    self.assertEqual(stale.request.post_data_json["remote_check"], not local)
+                    self.field.fill(SECOND)
+                    expect(self.start).to_be_disabled()
+                    self.field.fill(FIRST)
+                    expect(self.start).to_be_disabled()
+                    expect(self.start).to_be_enabled()
+                    with self.page.expect_request("**/api/url/inspect"):
+                        self.page.click("#inspect-btn")
+                    self.held_inspection().fulfill(json={
+                        "url": FIRST, "looks_like_youtube_url": True, "title": "Current title",
+                    })
+                    expect(self.page.locator("#inspect-summary")).to_contain_text("Current title")
+                    with self.page.expect_response("**/api/url/inspect"):
+                        stale.fulfill(status=status, json={"url": FIRST, "looks_like_youtube_url": False,
+                                                          "title": "Stale title", "detail": "Stale failure"})
+                    self.page.wait_for_load_state("networkidle")
+                    self.assertEqual(self.field.input_value(), FIRST)
+                    self.assertTrue(self.start.is_enabled())
+                    expect(self.page.locator("#url-status")).to_contain_text("Looks like")
+                    expect(self.page.locator("#inspect-output")).to_contain_text("Current title")
+                    expect(self.page.locator("#action-output")).to_contain_text("Current title")

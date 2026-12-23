@@ -11,7 +11,9 @@ from application.session_config_service import SessionConfigService
 from application.session_runtime_service import SessionRuntimeService
 from application.url_inspection_service import UrlInspectionService
 from utility.logger import get_logger
+from utility.utils import DownloadOptions
 from web.html_shell import render_index_html
+from web.job_request import JobRequest, supported_url
 
 logger = get_logger(__name__, "web_api_app_debug.log")
 
@@ -84,11 +86,19 @@ def create_app(
             raise HTTPException(status_code=400, detail="url is required")
         remote_check = bool(payload.get("remote_check", False))
         fetch_info = bool(payload.get("fetch_info", False))
-        return inspection_service.inspect(
+        result = inspection_service.inspect(
             url,
             remote_check=remote_check,
             fetch_info=fetch_info,
         ).to_dict()
+
+        result["supported"] = supported_url(url)
+        return result
+
+    @app.post("/api/jobs")
+    def submit_job(payload: JobRequest) -> dict[str, Any]:
+        # start_url_job clones and normalizes before persisting or dispatching.
+        return start_job(payload.url, DownloadOptions(**payload.options.model_dump()))
 
     @app.post("/api/jobs/download")
     def start_download_job(payload: dict[str, Any]) -> dict[str, Any]:
@@ -96,9 +106,11 @@ def create_app(
         if not url:
             raise HTTPException(status_code=400, detail="url is required")
 
-        state = runtime_service.get_state()
+        return start_job(url, runtime_service.get_state().options)
+
+    def start_job(url: str, options: DownloadOptions) -> dict[str, Any]:
         try:
-            summary = job_service.start_url_job(url=url, options=state.options)
+            summary = job_service.start_url_job(url=url, options=options)
         except OSError as exc:
             logger.warning("Cannot start download job: %s", exc)
             raise HTTPException(
