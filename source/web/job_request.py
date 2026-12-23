@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator, mod
 from infrastructure.url_handler import URLHandler
 from utility.utils import (
     COMMON_AUDIO_ABR, COMMON_VIDEO_RESOLUTIONS, LOGLEVEL_ALIAS_MAP, QUALITY_ALIAS_MAP,
+    normalize_output_format,
 )
 from web.output_choices import OUTPUT_CHOICES
 
@@ -99,10 +100,7 @@ class JobOptions(BaseModel):
     @field_validator("preferred_format")
     @classmethod
     def supported_format(cls, value: str) -> str:
-        fmt = value.strip().lower().removeprefix(".")
-        if value and fmt not in ("mp4", "webm", "m4a", "mp3"):
-            raise ValueError("Choose mp4, webm, m4a, mp3 or an empty format")
-        return fmt
+        return normalize_output_format(value)
 
     @model_validator(mode="after")
     def consistent_output(self) -> JobOptions:

@@ -315,3 +315,21 @@ class PresetRequests(WebFixture):
             expect(page.locator("#preset-status")).to_contain_text("Saved Default profile")
             self.assertEqual(requests[-1][1]["expected_revision"], initial["revision"])
             self.assertEqual(self.load("default")["options"], dict(self.options, preferred_format="webm"))
+
+    def test_format_damage_is_distinct_from_conflicting_output_choices(self):
+        for fmt in ("flac", ".", "  ", ".MP3", " webm ", "mp4", "m4a", ""):
+            with self.subTest(fmt=fmt):
+                damaged = fmt in ("flac", ".", "  ")
+                # MP3 and M4A are valid names even with an incompatible video mode.
+                self.custom[0].write_text(json.dumps({"preferred_format": fmt, "audio_only": False}))
+                before = self.files()
+                target = self.load("0")
+                self.assertEqual(target["options"]["preferred_format"], fmt)
+                self.assertEqual(target["requires_confirmation"], damaged)
+                self.assertEqual(bool(target["warnings"]), damaged)
+                if damaged:
+                    self.assertEqual(self.save(target, self.options).status_code, 422)
+                    self.assertEqual(self.files(), before)
+                result = self.save(target, self.options, confirm_replace=damaged)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(self.load("0")["warnings"], [])

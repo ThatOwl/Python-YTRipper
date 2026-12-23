@@ -4,7 +4,7 @@ from pathlib import Path
 from application.session_config_service import SessionConfigService
 from utility import preferences
 from utility.path_lock import publication_lock
-from utility.utils import DownloadOptions
+from utility.utils import DownloadOptions, normalize_output_format
 
 
 class PresetService:
@@ -35,6 +35,13 @@ class PresetService:
             warnings.append("Unused preset. Showing defaults.")
         if invalid:
             warnings.append("Using defaults for invalid fields — " + ", ".join(invalid))
+        requires_confirmation = document.status == "invalid" or bool(invalid)
+        try:
+            normalize_output_format(options.preferred_format)
+        except ValueError:
+            # Keep the original value so the tab requires an explicit output choice.
+            warnings.append("Unsupported preferred_format. Choose a supported output before saving.")
+            requires_confirmation = True
         return {
             **info,
             "writable": info["kind"] in ("default", "custom"),
@@ -42,7 +49,7 @@ class PresetService:
             "status": document.status,
             "options": options.to_dict(),
             "warnings": warnings,
-            "requires_confirmation": document.status == "invalid" or bool(invalid),
+            "requires_confirmation": requires_confirmation,
         }
 
     def load(self, preset_id: str) -> dict:

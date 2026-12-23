@@ -55,6 +55,14 @@ LOGLEVEL_ALIAS_MAP = {
 }
 
 
+def normalize_output_format(value: str) -> str:
+    """Validate a format name independently of the selected output mode."""
+    fmt = value.strip().lower().removeprefix(".")
+    if value and fmt not in ("mp4", "webm", "m4a", "mp3"):
+        raise ValueError("Choose mp4, webm, m4a, mp3 or an empty format")
+    return fmt
+
+
 def parse_bool_string(value: Any) -> bool:
     """Parse a boolean value from string or bool."""
     if isinstance(value, bool):

@@ -1043,6 +1043,7 @@ def render_index_html() -> str:
 
     function outputChoice(options) {
       const normalized = { ...options, preferred_format: options.preferred_format.trim().toLowerCase().replace(/^\\./, "") };
+      if (options.preferred_format && !normalized.preferred_format) return "";
       return Object.keys(outputSettings).find(key => outputSettings[key].some(variant =>
         Object.entries(variant).every(([field, value]) => normalized[field] === value)
       )) || "";
