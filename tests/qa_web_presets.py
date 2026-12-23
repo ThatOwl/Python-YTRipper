@@ -208,3 +208,110 @@ class PresetRequests(WebFixture):
             self.assertTrue(body["confirm_replace"])
             self.assertEqual(self.load("9")["options"]["preferred_fps"], 60)
             self.assertEqual(self.default.read_bytes(), before["default.json"])
+
+    def hold_default_save(self, page):
+        """Process one real PUT, leaving only delivery to Chromium pending."""
+        held = []
+
+        def intercept(route):
+            self.assertEqual(route.request.method, "PUT")
+            response = self.client.put("/api/presets/default", json=route.request.post_data_json)
+            held.append((route, response))
+
+        page.route("**/api/presets/default", intercept, times=1)
+        page.check("#autotag")
+        page.click("#save-config-btn")
+        for _ in range(100):
+            if held:
+                return held[0]
+            page.wait_for_timeout(20)
+        self.fail("Default preset PUT was not intercepted")
+
+    def test_delayed_save_preserves_playlist_choices_and_advances_revision(self):
+        with self.tabs() as (page, _, requests):
+            route, response = self.hold_default_save(page)
+            self.assertEqual(response.status_code, 200)
+            saved = response.json()
+            self.assertEqual(saved, self.load("default"))
+            self.assertTrue(saved["options"]["autotag"])
+            self.assertTrue(saved["options"]["save_results"])
+
+            page.uncheck("#autotag")
+            page.check("#save-results")
+            page.uncheck("#save-results")
+            for control in ("#autotag", "#save-results"):
+                expect(page.locator(control)).not_to_be_checked()
+            route.fulfill(json=saved)
+            expect(page.locator("#preset-status")).to_contain_text("Saved Default profile")
+            expect(page.locator("#config-form-note")).to_contain_text("Unsaved")
+
+            url = "https://www.youtube.com/playlist?list=PLdelayed"
+            page.fill("#url", url)
+            page.click("#download-btn")
+            expect(page.locator("#start-status")).to_contain_text("Accepted job")
+            self.finish_jobs()
+            [(path, body, accepted)] = requests
+            self.assertEqual(path, "/api/jobs")
+            self.assertEqual(accepted["job_kind"], "playlist")
+            stored = self.service.job_store.get_detail(accepted["job_id"])
+            self.assertEqual(body["options"], self.options)
+            self.assertEqual(accepted["option_snapshot"], self.options)
+            self.assertEqual(stored.summary.option_snapshot, self.options)
+            self.assertEqual(self.calls, [(url, self.options)])
+            self.assertEqual(self.load("default"), saved)
+            for control in ("#autotag", "#save-results"):
+                expect(page.locator(control)).not_to_be_checked()
+
+            page.click("#save-config-btn")
+            expect(page.locator("#config-form-note")).not_to_contain_text("Unsaved")
+            self.assertEqual(requests[-1][1]["expected_revision"], saved["revision"])
+            self.assertEqual(self.load("default")["options"], self.options)
+
+    def test_delayed_save_normalizes_untouched_choices(self):
+        with self.tabs() as (page, _, _):
+            route, response = self.hold_default_save(page)
+            route.fulfill(json=response.json())
+            expect(page.locator("#preset-status")).to_contain_text("Saved Default profile")
+            expect(page.locator("#config-form-note")).not_to_contain_text("Unsaved")
+            # With Autotag off we can observe the normalized stored checkbox.
+            page.uncheck("#autotag")
+            expect(page.locator("#save-results")).to_be_checked()
+
+    def test_delayed_save_normalizes_despite_directory_edit(self):
+        with self.tabs() as (page, _, _):
+            route, response = self.hold_default_save(page)
+            page.fill("#download-dir", str(self.root / "later"))
+            route.fulfill(json=response.json())
+            expect(page.locator("#preset-status")).to_contain_text("Saved Default profile")
+            expect(page.locator("#download-dir")).to_have_value(str(self.root / "later"))
+            expect(page.locator("#config-form-note")).to_contain_text("Unsaved")
+            page.uncheck("#autotag")
+            expect(page.locator("#save-results")).to_be_checked()
+
+    def test_delayed_save_respects_autotag_edit_alone(self):
+        with self.tabs() as (page, _, _):
+            route, response = self.hold_default_save(page)
+            page.uncheck("#autotag")
+            route.fulfill(json=response.json())
+            expect(page.locator("#preset-status")).to_contain_text("Saved Default profile")
+            expect(page.locator("#save-results")).not_to_be_checked()
+            expect(page.locator("#config-form-note")).to_contain_text("Unsaved")
+
+    def test_delayed_save_failure_keeps_edits_and_original_revision(self):
+        initial = self.load("default")
+        with self.tabs() as (page, _, requests):
+            with patch.object(Path, "replace", side_effect=OSError("cannot replace")):
+                route, response = self.hold_default_save(page)
+            self.assertEqual(response.status_code, 503)
+            page.uncheck("#autotag")
+            page.select_option("#output-select", "webm")
+            route.fulfill(status=response.status_code, json=response.json())
+            expect(page.locator("#preset-status")).to_contain_text("Save failed")
+            expect(page.locator("#config-form-note")).to_contain_text("Unsaved")
+            expect(page.locator("#save-results")).not_to_be_checked()
+            expect(page.locator("#output-select")).to_have_value("webm")
+            self.assertEqual(self.load("default"), initial)
+            page.click("#save-config-btn")
+            expect(page.locator("#preset-status")).to_contain_text("Saved Default profile")
+            self.assertEqual(requests[-1][1]["expected_revision"], initial["revision"])
+            self.assertEqual(self.load("default")["options"], dict(self.options, preferred_format="webm"))

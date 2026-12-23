@@ -1002,6 +1002,7 @@ def render_index_html() -> str:
     let presetGeneration = 0;
     let reading = "";
     let writing = false;
+    let editsDuringSave = null;
     let conflict = false;
     let submitting = false;
     let acceptedMessage = "";
@@ -1045,6 +1046,19 @@ def render_index_html() -> str:
       return Object.keys(outputSettings).find(key => outputSettings[key].some(variant =>
         Object.entries(variant).every(([field, value]) => normalized[field] === value)
       )) || "";
+    }
+
+    function editDraft(changes) {
+      Object.assign(draft, changes);
+      if (editsDuringSave) {
+        for (const key of Object.keys(changes)) editsDuringSave.add(key);
+        // Autotag implies Save results. Keep the user's latest pair together.
+        if ("autotag" in changes || "save_results" in changes) {
+          editsDuringSave.add("autotag");
+          editsDuringSave.add("save_results");
+        }
+      }
+      refreshConfigFormState();
     }
 
     function dirty() {
@@ -1768,6 +1782,7 @@ def render_index_html() -> str:
         const warning = target.requires_confirmation ? "This file contains invalid data. " : "";
         if (!confirm(`${warning}Replace ${target.label} at ${target.path} with this tab’s settings?`)) return;
       }
+      editsDuringSave = new Set();
       writing = true;
       refreshConfigFormState();
       presetMessage(`Saving ${target.label}...`);
@@ -1783,7 +1798,7 @@ def render_index_html() -> str:
         if (saved.id !== target.id || !saved.revision) throw new Error("Invalid save response.");
         // Merge normalization only into fields untouched since the click.
         for (const key of Object.keys(submitted)) {
-          if (draft[key] === submitted[key]) draft[key] = saved.options[key];
+          if (!editsDuringSave.has(key)) draft[key] = saved.options[key];
         }
         source = target = saved;
         showDraft();
@@ -1794,6 +1809,7 @@ def render_index_html() -> str:
           ? "Preset changed on disk. Reload from disk or choose a different Save to target to keep your edits."
           : `Save failed. ${error.message} Your draft is still here.`, "fail");
       } finally {
+        editsDuringSave = null;
         writing = false;
         refreshConfigFormState();
       }
@@ -1815,15 +1831,14 @@ def render_index_html() -> str:
     });
 
     outputSelect.addEventListener("change", () => {
-      Object.assign(draft, outputSettings[outputSelect.value][0]);
-      refreshConfigFormState();
+      editDraft(outputSettings[outputSelect.value][0]);
     });
     for (const [id, key] of Object.entries(fields)) {
       const field = document.getElementById(id);
       field.addEventListener("input", () => {
-        draft[key] = field.type === "checkbox" ? field.checked
+        const value = field.type === "checkbox" ? field.checked
           : key === "preferred_fps" ? Number(field.value) : field.value;
-        refreshConfigFormState();
+        editDraft({ [key]: value });
       });
     }
 
