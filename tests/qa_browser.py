@@ -66,13 +66,25 @@ class BrowserSmoke(unittest.TestCase):
         self.page.goto("http://qa.invalid/")
         self.field.fill(FIRST)
 
-    def held_inspection(self):
+    def held_route(self, routes, index=0):
         # The request event can fire one event-loop turn before the route handler.
         for _ in range(100):
-            if self.pending:
-                return self.pending.pop()
+            if len(routes) > index:
+                return routes[index]
             self.page.wait_for_timeout(10)
-        self.fail("Inspection was not intercepted")
+        self.fail("Request was not intercepted")
+
+    def held_inspection(self):
+        self.held_route(self.pending)
+        return self.pending.pop()
+
+    def hold_post(self, path, action):
+        index = len(self.posts)
+        with self.page.expect_request("**" + path):
+            action()
+        route = self.held_route(self.posts, index)
+        self.assertEqual(urlsplit(route.request.url).path, path)
+        return route
 
     def test_slow_inspection_cannot_invalidate_new_url(self):
         self.open()
@@ -91,9 +103,7 @@ class BrowserSmoke(unittest.TestCase):
         self.assertTrue(self.start.is_enabled(), self.page.locator("#inspect-state-body").inner_text())
 
     def submit(self):
-        with self.page.expect_request("**/api/jobs"):
-            self.start.click()
-        return self.posts[-1]
+        return self.hold_post("/api/jobs", self.start.click)
 
     def test_initialization_and_conflicting_raw_preset(self):
         self.options = {}
@@ -124,9 +134,8 @@ class BrowserSmoke(unittest.TestCase):
         self.options.update(donotconvert=True, prepare_tagging=True, preferred_fps=60)
         self.open()
         expect(self.output).to_have_value("raw-video")
-        with self.page.expect_request("**/api/presets/save"):
-            self.page.click("#save-config-btn")
-        self.posts[-1].fulfill(json={
+        save = self.hold_post("/api/presets/save", self.page.locator("#save-config-btn").click)
+        save.fulfill(json={
             "saved": True, "path": "/tmp/shared.json",
             "state": {"options": DownloadOptions(audio_only=True).to_dict()},
         })
@@ -134,9 +143,8 @@ class BrowserSmoke(unittest.TestCase):
         expect(self.output).to_have_value("raw-video")
         self.page.fill("#download-dir", "/tmp/keep")
         self.page.once("dialog", lambda dialog: dialog.accept())
-        with self.page.expect_request("**/api/presets/load"):
-            self.page.select_option("#preset-select", "ah")
-        self.posts[-1].fulfill(status=400, json={"detail": "Load failed"})
+        load = self.hold_post("/api/presets/load", lambda: self.page.select_option("#preset-select", "ah"))
+        load.fulfill(status=400, json={"detail": "Load failed"})
         expect(self.page.locator("#preset-select")).to_have_value("default")
         expect(self.page.locator("#download-dir")).to_have_value("/tmp/keep")
         route = self.submit()
@@ -172,15 +180,13 @@ class BrowserSmoke(unittest.TestCase):
         self.page.check("#autotag")
         expect(self.page.locator("#save-results")).to_be_checked()
         expect(self.page.locator("#draft-effects")).to_contain_text("Single videos omit")
-        with self.page.expect_request("**/api/jobs"):
-            self.start.dblclick()
+        route = self.hold_post("/api/jobs", self.start.dblclick)
         expect(self.status).to_contain_text("Submitting")
         self.field.fill(SECOND)
         self.page.fill("#download-dir", "/tmp/later")
         expect(self.page.locator("#url-status")).to_contain_text("Looks like")
         expect(self.start).to_be_disabled()
         self.assertEqual(len(self.posts), 1)
-        route = self.posts[0]
         self.assertEqual(route.request.post_data_json["url"], FIRST)
         self.assertEqual(route.request.post_data_json["options"], dict(self.options, autotag=True))
         route.fulfill(status=503, json={"detail": "Storage full"})
