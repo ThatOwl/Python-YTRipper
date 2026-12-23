@@ -48,9 +48,11 @@ Each tab starts with a copy of the shared session. Other tabs can change the ses
 3. **Save preset** writes this tab’s settings to the selected **Save to** target. You can save directly without Apply. Choose another target to save a copy. Read-only starters such as Audio High require you to choose the default profile or a custom slot first.
 4. **Apply to shared session** is optional. It updates in-memory defaults for newly opened tabs and legacy URL-only jobs. It leaves preset files and this tab’s save target alone.
 
-If someone changed the selected file, Save keeps your edits and reports a conflict. Choose another **Save to** target to keep a copy, or use **Reload from disk** to replace your draft with the selected target. A failed write leaves edits available for retry. Edits made while a save is running remain unsaved.
+If someone changed the selected file, Save keeps your edits and reports a conflict. Choose another **Save to** target to keep a copy, or use **Reload from disk** to replace your draft with the selected target. A failed write leaves edits available for retry. Edits made while a save is running remain in this tab, even if you toggle a setting back to its original value. For example, turning off Autotag and Save results while waiting for a save keeps both off for your next job. Save again to update the file.
 
-Unused slots open with defaults. A damaged preset shows a warning and requires confirmation before replacement. Back up or repair a damaged file first if you need to recover it.
+Unused slots open with defaults. A damaged preset shows a warning and requires confirmation before replacement. For an unsupported format, choose a valid output first. Repairing a missing or invalid custom slot identity uses the destination slot ID. Back up a damaged file first if you need to recover it.
+
+Avoid editing the same preset in an external editor while saving in the app. A change made in the final instant before replacement can be lost even when Save reports success.
 
 Use **Dark Mode** or **Light Mode** to switch themes. The browser remembers this choice separately from your download settings.
 
@@ -127,8 +129,15 @@ The Web UI and CLI share application services. The browser reads job state and e
 - `GET /api/jobs`
 - `GET /api/jobs/{job_id}`
 
-Named saves preserve unrelated JSON keys and existing target identity. Newly initialized slots use their catalog ID. Named saves, legacy saves and CLI saves coordinate with a publication lock and replace the file only after serialization. Symbolic links and non-regular files are rejected for writing. The CLI and legacy routes cannot confirm replacement of unreadable JSON and return a save failure in that case. They have no client revision check, so a later legacy save can still replace newer settings. External editors can bypass the lock. A final byte comparison detects edits during staging, but an edit between that comparison and the filesystem replacement can still be lost.
+### Preset storage and compatibility
 
+Named saves preserve unrelated JSON keys and valid target identities. Newly initialized slots use their catalog ID. Legacy loading can read a preset through a symbolic link. Named GET rejects a symbolic link with HTTP 503. All preset writers reject symbolic links and non-regular files. CLI and legacy saves also refuse unreadable JSON because those interfaces cannot confirm replacement.
+
+Named, legacy and CLI writers share a publication lock and stage a complete file before replacement. Named saves check the client revision under that lock. Legacy and CLI saves lack a client revision, so a later legacy save can still replace newer settings.
+
+External editors can bypass the lock. A final byte comparison detects edits during staging. An editor can still replace the file after that comparison and before publication. In that case the application can report success and discard the editor’s version. [QA-39 reproduces this interval](tests/qa_web_acceptance.py) by forcing the editor’s rename just before the staged file’s rename. Another comparison would leave the same risk. Recovery of the displaced file needs separate storage review on Linux and Windows.
+
+### Job validation
 
 Start validates local URL syntax and settings before queuing. Invalid requests return HTTP 422 with field details. Remote availability is checked during execution. Success returns a job summary with `job_id`, `download_dir` and the normalized `option_snapshot` (for example, `128k` becomes `128kbps`). Start leaves shared settings and preset files unchanged.
 

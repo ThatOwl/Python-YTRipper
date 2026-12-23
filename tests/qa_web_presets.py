@@ -333,3 +333,18 @@ class PresetRequests(WebFixture):
                 result = self.save(target, self.options, confirm_replace=damaged)
                 self.assertEqual(result.status_code, 200, result.text)
                 self.assertEqual(self.load("0")["warnings"], [])
+
+    def test_named_preset_rejects_symlink_while_legacy_load_can_read_it(self):
+        path = self.custom[2]
+        try:
+            path.symlink_to(self.audio)
+        except OSError as exc:
+            self.skipTest(f"Cannot create symbolic links here: {exc}")
+        original = self.audio.read_bytes()
+        legacy = self.client.post("/api/presets/load", json={"preset_id": "2"})
+        self.assertTrue(legacy.json()["options"]["audio_only"])
+        self.assertEqual(self.client.get("/api/presets/2").status_code, 503)
+        self.assertEqual(self.save(dict(id="2", revision="missing"), self.options).status_code, 503)
+        self.assertEqual(self.client.post("/api/presets/save", json={"save_config": "true"}).status_code, 400)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(self.audio.read_bytes(), original)
