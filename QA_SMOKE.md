@@ -1,5 +1,56 @@
 # Smoke test log
 
+## Independent QA · WEB-01 combined · 2026-12-23
+
+**Hold unconditional acceptance.** All seven requested suites passed. Additional tests reproduced one documented limit for external editors and three cases involving later edits or damaged settings. [The developer handover](QA_DEV_HANDOVER.md) records QA-39 through QA-42 with proposed acceptance checks. QA-5 is verified fixed on this revision.
+
+Tested `bugfix/web-preset-saves` at `59f9943482e757908a458acb5057150393f303ef`, including `e27aa00` and `d9d7d90`. QA branch `qa/web-01-acceptance` starts directly at that revision. Used an isolated archive and temporary HOME, preset files, settings, job history, events, queue and output directories. Real Chromium tabs used a local Uvicorn server and a recording runner that captured submitted options without YouTube traffic. Separate controlled browser checks delayed responses. The restart suite used generated media. This pass covers submission and preset persistence. Live transfers and earlier media findings are outside this pass.
+
+**Environment.** Debian 13.5 Linux x86_64, non-root account, Python 3.13.5, FastAPI 0.168.4, Starlette 1.11.2, Pydantic 2.14.4, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell 161.0.8219.4, pytubefix 11.4.0, FFmpeg and FFprobe 7.1.6. Starlette issued a TestClient deprecation warning about httpx. The HTTP tests completed.
+
+### Results and reproduction
+
+Run each command as a separate process with the project environment, Playwright Chromium and HTTP test dependencies. Discovery installs media stubs. Counts overlap across focused runs and discovery.
+
+```bash
+python -m unittest tests.test_web_api_app tests.test_session_config_service tests.test_download_job_service -v
+python -m unittest discover -s tests -t .
+python -m unittest tests.qa_browser -v
+python -m unittest tests.qa_web_shutdown -v
+python -m unittest tests.qa_web_jobs -v
+python -m unittest tests.qa_web_presets -v
+python -m unittest tests.test_preset_service -v
+python -m unittest tests.qa_web_acceptance -v
+```
+
+| Suite | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Focused API, session and job services | 18 | 0 | 0 |
+| Discovery | 155 | 0 | 11 PowerShell |
+| Browser | 8 | 0 | 0 |
+| Web shutdown | 1 | 0 | 0 |
+| Web jobs | 3 | 0 | 0 |
+| Web presets | 8 | 0 | 0 |
+| Preset service | 5 | 0 | 0 |
+| [Supplemental WEB-01 acceptance](tests/qa_web_acceptance.py) | 5 | 5 | 1 native Windows |
+
+### Acceptance evidence
+
+| Priority and scenario | Expected behavior | Independent observation |
+|---|---|---|
+| P0 · A and B edit slot 0 | One save wins, the other draft survives | **Pass.** Browser tests covered both winner orders. The loser received 409, retained directory and output, could start a job and save a copy to slot 1. Two spawned processes using the same revision also produced one saved document and one conflict. |
+| P0 · B loads, saves and applies while A edits | A's Start and Save remain independent | **Pass.** A's request, accepted snapshot, stored detail and gated runner agreed after normalization. A's later edits and Save left B's file and applied options intact. The local server run also combined conflict, Start and Save As using distinct Unicode paths and WebM versus MP3. |
+| P0 · serialization or replacement failure | Preserve original bytes, session and draft, then allow retry | **Pass on Linux.** Injected partial JSON then disk error, and failed replacement. Both gave 503 with visible error and dirty settings. Retrying succeeded. A real 0400 file and 0500 parent each prevented publication. Restoring access allowed the same revision to save. |
+| P0 · external edits | Return 409 and keep the external bytes | **Partial, QA-39.** Whitespace change, deletion, recreation and an editor replacing the file during serialization were detected. Chromium kept the draft after canceling reload and saved it elsewhere. Forcing the editor's rename after the last content check but before the application's rename returned 200 and lost the external bytes. This is the documented noncooperating-writer interval. |
+| P1 · custom 0 and 1 | Correct destination, identity and unrelated keys | **Pass for valid and empty slots.** Slot 0 retained slot_zero and its extra list. Empty slot 1 acquired identity 1. Unrelated files stayed byte-identical. Repairing a null identity in slot 1 instead stored default (QA-41). |
+| P1 · empty, malformed and immutable | Warn and require confirmation where appropriate | **Partial, QA-42.** Empty slots showed defaults. Broken JSON warned and allowed cancellation. Audio High required a writable target. Confirmed Save As kept separate audio and video qualities. An unsupported format string required an output choice but triggered neither an invalid-field warning nor replacement confirmation. |
+| P1 · delayed save and superseded load | Preserve later edits and newest selection | **Partial, QA-40.** Later directory edits survived. Late successful and failed preset reads did not redirect Save. A held Save reply re-enabled Save results despite a later explicit uncheck. The next accepted job also had Save results enabled. |
+| P1 · QA-5 and A → B → A | Current inspection controls preview and Start | **Pass.** Superseded local and remote successes and errors left the latest URL, title and enabled Start intact. |
+
+Other passing controls include no dispatch on invalid requests, no fallback to legacy submission on older servers, single submission while pending, preservation of accepted job ID on history failure and automatic tagging recovery after restart.
+
+**Native Windows pending.** No Windows host was available. The added suite includes cross-process revision contention, a read-only preset and a Windows-only open-handle replacement test. Run these with `tests.qa_web_presets` on native Windows. Linux locking and permission results do not establish Windows behavior.
+
 ## Independent QA · 2026-12-23 · tagging integrity
 
 **QA-29 through QA-36 verified for their original scenarios. Recommend HOLD for QA-37.** Two additional controlled probes found a concurrent in-place media overwrite and loss of a conflicting CSV row. [The developer handover](QA_DEV_HANDOVER.md) includes reproductions and acceptance checks for QA-37 and QA-38.

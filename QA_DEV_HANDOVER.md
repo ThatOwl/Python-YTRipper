@@ -1,5 +1,32 @@
 # Developer handover
 
+## Independent QA · WEB-01 combined · 2026-12-23
+
+**Hold unconditional WEB-01 acceptance.** Tested `bugfix/web-preset-saves` at `59f9943482e757908a458acb5057150393f303ef`, including WEB-01A. All seven requested suites passed on Linux. Two independent processes and two real browser tabs respected revision conflicts. The P0 external-editor guarantee has a documented exception, reproduced as QA-39. The P1 delayed-save requirement also has a reproducible failure under QA-40. See [the smoke log](QA_SMOKE.md) for the complete matrix.
+
+**QA-5 verified fixed.** Slow local and remote successes and failures no longer invalidated the current preview or Start after A → B → A. The previous QA-37 release hold and QA-38 report conflict are separate from WEB-01. Neither was retested in this pass.
+
+### QA-39 · P0 · external edit after the last check can be lost
+
+[Reproduce the final interval](tests/qa_web_acceptance.py#L211) by replacing slot 0 from an independent editor immediately before the staged file's real rename. The HTTP PUT returned 200 and discarded the editor's bytes. [Revision validation](source/utility/preferences.py#L176) has already finished when [publication](source/utility/atomic_json.py) runs. This is the exception documented in [the API guide](README_WebUI.md#api-routes). The timing is forced. No ordinary two-tab loss was observed.
+
+The control [during serialization](tests/qa_web_acceptance.py#L250) returned 409, preserved the editor's bytes, kept the draft dirty and allowed Save As. Cooperating writers also produced exactly one winner. Decide whether WEB-01 requires protection against noncooperating editors through the final replacement. If it does, investigate a publication strategy that preserves the displaced version for conflict handling. A further preflight check alone leaves another interval. If the narrower guarantee is accepted, keep the limitation explicit in release guidance.
+
+### QA-40 · P1 · delayed Save reverses a later Save results edit
+
+[Hold a real PUT response](tests/qa_web_acceptance.py#L126) after enabling Autotag with Save results initially off. While waiting, disable Autotag, explicitly check and uncheck Save results, then release the response. The checkbox turns on and the next POST /api/jobs accepts `save_results=true`. The later directory edit survives. [The merge](source/web/html_shell.py#L1786) uses equality with submitted values to infer that a field was untouched. Track edits since submission, including changes back to the original value and the dependency between Autotag and Save results. Keep the saved snapshot as baseline. Both the checkbox and next job must retain the user's latest choice.
+
+### QA-41 and QA-42 · P1 · malformed custom presets
+
+| ID | Reproduction and acceptance |
+|---|---|
+| QA-41 | [Repair slot 1](tests/qa_web_acceptance.py#L230) containing `current_preset: null`. A warning and confirmation appear, and the correct file is written. Its saved identity becomes `default`. [Save logic](source/application/preset_service.py#L63) preserves the normalized fallback whenever the key exists. Preserve a valid identity. For an invalid one, use the destination catalog ID, consistent with a newly initialized slot. This fallback expectation needs product confirmation if a different repair rule is intended. |
+| QA-42 | [API](tests/qa_web_acceptance.py#L240) and [browser](tests/qa_web_acceptance.py#L307) with `preferred_format` set to unsupported `flac`. GET returns no warning or confirmation requirement. The UI initially requires an output choice. Selecting M4A then saves over the original without confirmation, and a valid PUT draft is accepted directly. Treat unsupported stored formats consistently with [other invalid fields](source/application/session_config_service.py#L56). Keep valid but conflicting output choices distinguishable. This expectation applies the damaged-preset rule to invalid field values as well as invalid JSON. |
+
+### Retest
+
+Run `python -m unittest tests.qa_web_acceptance -v` separately. Native Windows verification remains open. Run the cross-process, read-only and open-handle cases on Windows with an ordinary user, then repeat the injected replacement failure and successful retry in `tests.qa_web_presets`. No application changes, merge or publication were made by QA.
+
 ## Independent QA · 2026-12-23 · `a89fdd0`
 
 **Recommend HOLD for QA-37.** QA-29 through QA-36 passed their original reproductions on `task/tagging-integrity` at `a89fdd009ef5cbbec3b15143e57c3bd6d255c3cd`. The two additional failures below require an external edit or an ambiguous report. Ordinary downloads, same-path replacements by rename, concurrent duplicate tagging and normal report recovery passed. See [the latest smoke log](QA_SMOKE.md) for all suites, live measurements and coverage limits. This assessment supersedes earlier recommendations.
