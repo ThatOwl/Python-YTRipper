@@ -162,6 +162,69 @@ class BrowserSmoke(unittest.TestCase):
                 self.page.evaluate("document.documentElement.style.zoom = '150%'")
                 self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_draft_check_ignores_stale_success_and_failure_and_allows_retry(self):
+        self.open()
+        check = self.page.locator("#readiness-btn")
+        status = self.page.locator("#readiness-status")
+        folder = self.page.locator("#download-dir")
+        expect(self.start).to_be_enabled()
+        first = self.hold_request("/api/readiness", check.click)
+        self.assertEqual(first.request.post_data_json, self.options)
+        expect(self.start).to_be_disabled()
+        folder.fill("/tmp/second")
+        folder.fill("/tmp/initial")
+        second = self.hold_request("/api/readiness", check.click)
+        success = {"ok": True, "items": [
+            {"name": "download_directory", "ok": True, "details": {"path": "/tmp/initial"}},
+        ]}
+        failure = {"ok": False, "items": [
+            {"name": "download_directory", "ok": False, "message": "Access denied",
+             "details": {"path": "/tmp/initial"}},
+        ]}
+        second.fulfill(json=failure)
+        expect(status).to_contain_text("Access denied")
+        with self.page.expect_response("**/api/readiness") as response:
+            first.fulfill(json=success)
+        response.value.finished()
+        expect(status).to_contain_text("Access denied")
+        expect(folder).to_have_value("/tmp/initial")
+        expect(self.start).to_be_disabled()
+        retry = self.hold_request("/api/readiness", check.click)
+        retry.fulfill(json=success)
+        expect(status).to_contain_text("passed")
+        expect(self.start).to_be_enabled()
+        late = self.hold_request("/api/readiness", check.click)
+        self.page.locator("#autotag").click()
+        expect(status).to_contain_text("Optional")
+        with self.page.expect_response("**/api/readiness") as response:
+            late.fulfill(status=503, json={"detail": "Old error"})
+        response.value.finished()
+        expect(status).to_contain_text("Optional")
+        expect(self.start).to_be_enabled()
+        current = self.hold_request("/api/readiness", check.click)
+        self.assertTrue(current.request.post_data_json["autotag"])
+        current.fulfill(status=503, json={"detail": "Unavailable"})
+        expect(status).to_contain_text("Unavailable")
+        expect(check).to_be_enabled()
+        expect(self.page.locator("#autotag")).to_be_checked()
+
+    def test_passive_warning_visible_with_diagnostics_closed(self):
+        self.health = {"ok": False, "items": [
+            {"name": "ffprobe_binary", "ok": False, "message": "Add ffprobe to PATH"},
+            {"name": "default_download_directory", "ok": False, "message": "Choose another folder",
+             "details": {"path": "/tmp/bad"}},
+        ]}
+        self.open()
+        expect(self.page.locator("#health-output")).to_be_hidden()
+        warning = self.page.locator("#health-warning")
+        expect(warning).to_be_visible()
+        expect(warning).to_contain_text("Add ffprobe to PATH")
+        expect(warning).to_contain_text("/tmp/bad")
+        self.health = {"ok": True, "items": []}
+        self.page.click("#diagnostics-btn")
+        self.page.click("#health-refresh-btn")
+        expect(warning).to_be_hidden()
+
     def test_polling_preserves_focus_and_review_details(self):
         self.page.route("**/api/jobs", lambda r: r.fulfill(json=[{"job_id": "job1", "status": "completed"}]))
         self.page.route("**/api/jobs/job1", lambda r: r.fulfill(json={

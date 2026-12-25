@@ -60,6 +60,10 @@ def create_app(
     def get_health() -> dict[str, Any]:
         return health.run_startup_checks().to_dict()
 
+    @app.post("/api/readiness")
+    def check_readiness(options: JobOptions) -> dict[str, Any]:
+        return health.run_readiness_checks(options.default_download_directory).to_dict()
+
     @app.get("/api/session-config")
     def get_session_config() -> dict[str, Any]:
         state = runtime_service.get_state().to_dict()

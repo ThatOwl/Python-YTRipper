@@ -32,15 +32,46 @@ class TestHealthCheckService(unittest.TestCase):
     def test_startup_report_collects_items_and_overall_status(self):
         service = HealthCheckService(
             os_handler=FakeOSInteractions(),
-            which_fn=lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None,
+            which_fn=lambda name: f"/usr/bin/{name}",
             import_spec_fn=lambda name: object(),
         )
 
         report = service.run_startup_checks()
 
         self.assertTrue(report.ok)
-        self.assertEqual(len(report.items), 5)
+        self.assertEqual(len(report.items), 6)
         self.assertTrue(all(item.ok for item in report.items))
+
+    def test_missing_executable_is_distinct_from_python_module(self):
+        for tool in ("ffmpeg", "ffprobe"):
+            with self.subTest(tool=tool):
+                service = HealthCheckService(
+                    which_fn=lambda name: None if name == tool else f"/bin/{name}",
+                    import_spec_fn=lambda name: object(),
+                )
+                items = {item.name: item for item in service.run_startup_checks().items}
+                self.assertTrue(items["python_dependencies"].ok)
+                self.assertEqual([k for k in items if k.endswith("_binary") and not items[k].ok],
+                                 [f"{tool}_binary"])
+                self.assertIn("PATH", items[f"{tool}_binary"].message)
+                self.assertIn("restart", items[f"{tool}_binary"].message)
+
+    def test_polling_never_creates_directories_preferences_or_probes(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            service = HealthCheckService()
+            with patch.object(preferences, "CONFIG_DIR", root / "config"), \
+                 patch.object(preferences, "PATH_TO_DEFAULT_PREFERENCES", root / "config/default.json"), \
+                 patch.object(preferences, "WEB_GUI_RUNTIME_DIR", root / "runtime"), \
+                 patch.dict(preferences.DEFAULT_PREFS, default_download_directory=str(root / "output")), \
+                 patch.object(Path, "mkdir", side_effect=AssertionError("unexpected mkdir")), \
+                 patch.object(Path, "open", side_effect=AssertionError("unexpected probe")):
+                for _ in range(2):
+                    report = service.run_startup_checks()
+                    folders = [item for item in report.items if item.name.endswith("_directory")]
+                    self.assertEqual(len(folders), 3)
+                    self.assertTrue(all(item.ok and "not tested" in item.message for item in folders))
+                self.assertEqual(list(root.iterdir()), [])
 
     def test_missing_binary_and_dependency_make_report_fail(self):
         service = HealthCheckService(

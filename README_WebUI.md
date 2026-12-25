@@ -21,11 +21,13 @@ The default browser opens when the local server responds. If no browser opens (f
 
 ## Download a video or playlist
 
-1. Check **Health & Status** for missing dependencies. After fixing a problem, select **Refresh Health** to check again.
-2. In **Settings for this tab**, choose Video, M4A, MP3, WebM or raw streams and check the download directory. Raw mode keeps original streams without conversion. If a preset requests conflicting outputs, choose one before starting. Audio and video quality are separate. The resolution preference can be exceeded.
-3. Paste one video or playlist link into **YouTube URL**. The app checks the URL format automatically.
-4. Optionally select **Inspect URL** to fetch a preview from YouTube. The **Inspector** shows available details such as the title and playlist item count. If you change the URL, inspect it again for a fresh preview.
-5. Select **Start Job** once. It submits the URL and all settings in this tab as they were when you clicked. **No Apply or Save is needed.** The confirmation shows the job ID, output and expanded destination. Open **Job Detail** for the accepted options, progress, output paths, items and events.
+1. Paste one video or playlist link into **YouTube URL**. The app checks its format locally as you type.
+2. Choose **Output** and **Download directory**. Raw streams keep the original files without conversion. Resolve conflicting outputs by selecting one. **Additional settings** includes separate audio and video quality preferences. The resolution preference can be exceeded.
+3. Optionally select **Check readiness** to check FFmpeg, FFprobe, Python dependencies and write access to this tab’s destination and job storage. This creates missing folders and writes and removes temporary test files. If it fails, edit the settings or retry the check. Editing settings clears the result. Permissions and available space can change after a check.
+4. Optionally select **Inspect URL** to fetch a preview from YouTube. **Inspection details** shows the available title, playlist information and raw response. Inspect again after changing the URL.
+5. Select **Start download** once. It submits the URL and all settings in this tab as they were when you clicked. **No Apply or Save is needed.** The confirmation shows the job ID, output and expanded destination. Open **Job details** for the accepted options, progress, output paths, items and events.
+
+**Diagnostics** shows application checks, including the saved default directory. These checks run in the background without testing writes. A warning about the saved default still lets you use another destination. If FFmpeg or FFprobe is missing, install both executables, put their directory on PATH and restart the server. The Python module named `ffmpeg` is a separate dependency. Use **Refresh health** to repeat the application checks.
 
 If initial settings fail to load, select **Retry loading settings**. If submission is uncertain, check **Jobs** before trying again. **Refresh history** only reads history. An accepted ID means the server already queued the job, even if history failed to load. If Start reports an older server, restart the updated server and reload the page.
 
@@ -33,9 +35,9 @@ A playlist appears as one job. Check its individual items for failed downloads. 
 
 ### Playlist reports and automatic tagging
 
-**Job Detail** shows the playlist directory. With **Save results** enabled, the **Results file** points to a CSV in the download directory. It includes failed items. Single-video jobs follow the CLI convention and omit the CSV.
+**Job details** shows the playlist directory. With **Save results** enabled, the **Results file** points to a CSV in the download directory. It includes failed items. Single-video jobs follow the CLI convention and omit the CSV.
 
-**Autotag** enables **Save results** and starts a background worker for successful downloads from that job. Download status can be complete while the worker is still updating the CSV. Check each item's tagging status and reason in **Job Detail**. A completed download may show **skipped** or **review** for tagging. Inspect the recording before applying further edits if an interrupted write needs review. On restart, the server resumes unfinished packages recorded for completed web downloads. It leaves unrelated packages alone.
+**Autotag** enables **Save results** and starts a background worker for successful downloads from that job. Download status can be complete while the worker is still updating the CSV. Check each item's tagging status and reason in **Job details**. A completed download may show **skipped** or **review** for tagging. Inspect the recording before applying further edits if an interrupted write needs review. On restart, the server resumes unfinished packages recorded for completed web downloads. It leaves unrelated packages alone.
 
 Automatic tagging of existing files requires a matching source URL and SHA-256 digest in `runtime-tagging/media-identity/`. Older downloads, files edited outside the worker, and files whose identity record was removed may fail this check. Use a fresh destination to download a new copy safely. The worker checks the file contents again before writing.
 
@@ -43,8 +45,8 @@ Automatic tagging of existing files requires a matching source URL and SHA-256 d
 
 Each tab starts with a copy of the shared session. Other tabs can change the session while your draft and submitted jobs keep their settings. Reloading the page discards local edits.
 
-1. **Load preset in this tab** reads a profile from disk. Cancel the confirmation to keep unsaved edits. A failed load keeps the current draft.
-2. Edit the settings. Check the name and file path shown above **Output**. If the shared session differs from the target on disk, expand the comparison to review the differences.
+1. **Load in this tab** reads a profile from disk. Cancel the confirmation to keep unsaved edits. A failed load keeps the current draft.
+2. Edit the settings. Check the name and file path shown under **Save to**. If the shared session differs from the target on disk, expand the comparison to review the differences.
 3. **Save preset** writes this tab’s settings to the selected **Save to** target. You can save directly without Apply. Choose another target to save a copy. Read-only starters such as Audio High require you to choose the default profile or a custom slot first.
 4. **Apply to shared session** is optional. It updates in-memory defaults for newly opened tabs and legacy URL-only jobs. It leaves preset files and this tab’s save target alone.
 
@@ -112,11 +114,13 @@ The Web UI and CLI share application services. The browser reads job state and e
 - `source/web/api_app.py`
 - `source/web/main.py`
 - `source/web/html_shell.py`
+- `source/web/assets/` contains local CSS and browser modules. No frontend build is required.
 
 ### API Routes
 
 - `GET /`
-- `GET /api/health`
+- `GET /api/health` returns read-only application diagnostics.
+- `POST /api/readiness` accepts the complete job options object directly, without a URL. It returns `ok` and individual checks in `items`. It can create the destination and web runtime directories, but leaves presets, shared settings and the job queue unchanged.
 - `GET /api/session-config` provides shared options and an initial `save_target` snapshot with its revision, or null if inaccessible.
 - `POST /api/session-config` applies shared session updates.
 - `GET /api/presets` lists custom and read-only presets. The default profile uses the ID `default`.
@@ -145,4 +149,4 @@ For offline regression tests, install Playwright, its Chromium browser and a Fas
 
 ### Validation history
 
-The July 12, 2026 V1 checks used live playlist URLs through the CLI to verify that the shared download service produced individual playlist results. To check the browser workflow, try a single video and a playlist separately and confirm that **Job Detail** shows the expected items and events for each.
+The July 12, 2026 V1 checks used live playlist URLs through the CLI to verify that the shared download service produced individual playlist results. To check the browser workflow, try a single video and a playlist separately and confirm that **Job details** shows the expected items and events for each.

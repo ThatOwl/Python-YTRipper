@@ -1,5 +1,5 @@
 import { api, setBanner, escapeHtml } from "./ui.js";
-import { captureJob, draft, outputChoice } from "./draft.js";
+import { captureJob, captureOptions, draft, draftRevision, outputChoice } from "./draft.js";
 import { initPresets, reading } from "./presets.js";
 
 const urlInput = document.getElementById("url");
@@ -22,6 +22,11 @@ const inspectStatePill = document.getElementById("inspect-state-pill");
 const inspectStateBody = document.getElementById("inspect-state-body");
 const inspectStateMeta = document.getElementById("inspect-state-meta");
 
+const readinessButton = document.getElementById("readiness-btn");
+const readinessStatus = document.getElementById("readiness-status");
+const readinessHint = readinessStatus.textContent;
+let checkedRevision = null;
+let readiness = "unchecked";
 const startStatus = document.getElementById("start-status");
 
 const refreshHistory = document.getElementById("refresh-jobs");
@@ -83,9 +88,11 @@ function formatHealthDetails(details) {
 function formatHealthName(name) {
   const names = {
     ffmpeg_binary: "FFmpeg binary",
+    ffprobe_binary: "FFprobe binary",
+    download_directory: "Download directory",
     config_directory: "Config directory",
     web_runtime_directory: "Web runtime directory",
-    default_download_directory: "Default download directory",
+    default_download_directory: "Saved default directory",
     python_dependencies: "Python dependencies",
   };
   return names[name] || String(name || "Health check").replaceAll("_", " ");
@@ -151,13 +158,18 @@ diagnosticsButton.addEventListener("click", () => {
   diagnosticsButton.setAttribute("aria-expanded", String(!diagnostics.hidden));
 });
 
+function describeFailure(item) {
+  const name = item.name ? formatHealthName(item.name) : "";
+  return [name, item.details?.path, item.message, item.details?.error].filter(Boolean).join(" · ");
+}
+
 function renderHealth(payload) {
   const items = payload.items || [];
   const failures = items.filter(item => !item.ok);
   healthSummary.textContent = payload.ok ? "App checks passed" : "Check app";
   diagnosticsButton.classList.toggle("fail", !payload.ok);
   healthWarning.hidden = !!payload.ok;
-  healthWarning.textContent = failures.map(item => item.message).join(" ") || "Health check incomplete. Open Diagnostics.";
+  healthWarning.textContent = failures.map(describeFailure).join(" ") || "Health check incomplete. Open Diagnostics.";
   healthCheckedAt.textContent = `Last checked at ${new Date().toLocaleTimeString()}.`;
 
   healthOutput.innerHTML = items.map(item => {
@@ -415,10 +427,44 @@ function updateUrlControls() {
   const sameUrl = currentUrlValidation.url === urlInput.value.trim();
   const canUseUrl = hasUrl && sameUrl && currentUrlValidation.valid;
   inspectButton.disabled = !canUseUrl;
-  downloadButton.disabled = !canUseUrl || submitting || refreshHistory.disabled || reading === "source" || !draft ||
-    !outputChoice(draft) || !draft.default_download_directory.trim();
+  if (checkedRevision !== draftRevision) {
+    checkedRevision = draftRevision;
+    readiness = "unchecked";
+    setBanner(readinessStatus, readinessHint);
+  }
+  const invalidDraft = reading === "source" || !draft || !outputChoice(draft) || !draft.default_download_directory.trim();
+  readinessButton.disabled = invalidDraft || submitting || readiness === "checking";
+  downloadButton.disabled = !canUseUrl || invalidDraft || submitting || refreshHistory.disabled ||
+    readiness === "checking" || readiness === "failed";
   refreshInspectionGuidance();
 }
+
+readinessButton.addEventListener("click", async () => {
+  const revision = draftRevision;
+  readiness = "checking";
+  setBanner(readinessStatus, "Checking tools, job storage and the download directory...");
+  updateUrlControls();
+  try {
+    const report = await api("/api/readiness", {
+      method: "POST",
+      body: JSON.stringify(captureOptions())
+    });
+    if (revision !== draftRevision) return;
+    const failures = report.items.filter(item => !item.ok);
+    const destination = report.items.find(item => item.name === "download_directory");
+    if (failures.length) throw new Error(failures.map(describeFailure).join(" "));
+    if (!report.ok || !destination?.details?.path) throw new Error("Incomplete check response.");
+    readiness = "passed";
+    setBanner(readinessStatus,
+      `FFmpeg, FFprobe and Python modules found. Write checks passed for job storage and ${destination.details.path}.`, "ok");
+  } catch (error) {
+    if (revision !== draftRevision) return;
+    readiness = "failed";
+    setBanner(readinessStatus, `${error.message} Edit settings or retry Check readiness.`, "fail");
+  } finally {
+    updateUrlControls();
+  }
+});
 
 function renderUrlValidation(result, pending = false) {
   if (pending) {

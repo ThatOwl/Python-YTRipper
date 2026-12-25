@@ -81,7 +81,9 @@ def render_index_html() -> str:
             Start download
           </button>
           <button id="inspect-btn" class="secondary" type="button" disabled>Inspect URL</button>
+          <button id="readiness-btn" class="secondary" type="button" aria-describedby="readiness-status" disabled>Check readiness</button>
         </div>
+        <div id="readiness-status" class="action-banner" role="status">Optional readiness check verifies tools and write access. It creates missing folders.</div>
         <div id="start-status" role="status" class="action-banner">Loading settings...</div>
         <button id="retry-config" type="button" class="secondary" hidden>Retry loading settings</button>
         <button id="refresh-jobs" type="button" class="secondary" hidden>Refresh history</button>

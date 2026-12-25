@@ -16,6 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "source"))
 
 from application.download_job_service import DownloadJobService
+from application.health_check_service import HealthCheckService
 from application.job_event_store import JobEventStore
 from application.job_store import JobStore
 from utility import preferences
@@ -113,6 +114,33 @@ class JobRequests(WebFixture):
         for path in ("app.py", "html_shell.py", "app.js.map", "%2E%2E%2Fapi_app.py", "missing.js"):
             self.assertEqual(self.client.get("/assets/" + path).status_code, 404)
 
+
+    def test_readiness_uses_only_the_draft_destination(self):
+        health = HealthCheckService(which_fn=lambda name: f"/bin/{name}", import_spec_fn=lambda name: object())
+        app = create_app(health_service=health, download_job_service=self.service)
+        runtime = self.root / "runtime"
+        good = self.root / "good"
+        bad = self.root / "not-a-directory"
+        bad.touch()
+        with TestClient(app) as client, patch.object(preferences, "WEB_GUI_RUNTIME_DIR", runtime), \
+             patch.object(preferences, "CONFIG_DIR", self.root), patch.dict(os.environ, QA_ROOT=str(self.root)):
+            self.assertEqual(client.post("/api/readiness", json={}).status_code, 422)
+            self.assertFalse(runtime.exists())
+            for saved, active in ((bad, good), (good, bad)):
+                with self.subTest(saved=saved):
+                    original = json.dumps(dict(self.options, default_download_directory=str(saved)))
+                    self.default.write_text(original)
+                    self.assertEqual(client.get("/api/health").json()["ok"], saved == good)
+                    options = dict(self.options, default_download_directory=f"$QA_ROOT/{active.name}")
+                    result = client.post("/api/readiness", json=options).json()
+                    self.assertEqual(result["ok"], active == good, result)
+                    item = next(i for i in result["items"] if i["name"] == "download_directory")
+                    self.assertEqual(item["details"]["path"], str(active.resolve()))
+                    self.assertEqual(item["ok"], active == good)
+                    self.assertEqual(self.default.read_text(), original)
+            self.assertEqual(list(good.iterdir()), [])
+            self.assertEqual(list((runtime / "jobs").iterdir()), [])
+            self.assertFalse(self.service.list_jobs())
 
     def test_tab_owns_job(self):
         with self.tabs() as (a, b, submissions):

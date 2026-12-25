@@ -11,17 +11,23 @@ export const fields = {
   "fps-select": "preferred_fps",
 };
 export let draft = null;
+export let draftRevision = 0;
 
 export let baseline = null;
 let editsDuringSave = null;
 
 export function loadDraft(options) {
+  draftRevision++;
   baseline = options;
   draft = { ...baseline };
 }
 
+export function captureOptions() {
+  return { ...draft };
+}
+
 export function captureJob(url) {
-  return { url: url.trim(), options: { ...draft } };
+  return { url: url.trim(), options: captureOptions() };
 }
 
 export function beginSave() {
@@ -30,6 +36,7 @@ export function beginSave() {
 }
 
 export function acceptSave(options) {
+  draftRevision++;
   baseline = options;
   for (const key of Object.keys(options)) {
     if (!editsDuringSave.has(key)) draft[key] = options[key];
@@ -53,6 +60,7 @@ export function outputChoice(options) {
 }
 
 export function editDraft(changes) {
+  draftRevision++;
   Object.assign(draft, changes);
   if (editsDuringSave) {
     for (const key of Object.keys(changes)) editsDuringSave.add(key);
