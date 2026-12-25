@@ -143,22 +143,21 @@ function renderHealthItemDetails(item) {
   return blocks.join("");
 }
 
-async function refreshHealth() {
-  healthRefreshButton.disabled = true;
-  const payload = await api("/api/health");
-  const items = payload.items || [];
-  const passingCount = items.filter(item => item.ok).length;
-  const failingCount = items.length - passingCount;
+const diagnostics = document.getElementById("diagnostics");
+const diagnosticsButton = document.getElementById("diagnostics-btn");
+const healthWarning = document.getElementById("health-warning");
+diagnosticsButton.addEventListener("click", () => {
+  diagnostics.hidden = !diagnostics.hidden;
+  diagnosticsButton.setAttribute("aria-expanded", String(!diagnostics.hidden));
+});
 
-  healthSummary.innerHTML = `
-    <div>${payload.ok
-      ? `Backend ready. ${items.length} checks passed.`
-      : `Backend needs attention. ${passingCount}/${items.length} checks passed.`}</div>
-    <div class="health-summary-pills">
-      <span class="health-summary-pill ok">${escapeHtml(String(passingCount))} passing</span>
-      <span class="health-summary-pill ${failingCount ? "fail" : ""}">${escapeHtml(String(failingCount))} issues</span>
-    </div>
-  `;
+function renderHealth(payload) {
+  const items = payload.items || [];
+  const failures = items.filter(item => !item.ok);
+  healthSummary.textContent = payload.ok ? "App checks passed" : "Check app";
+  diagnosticsButton.classList.toggle("fail", !payload.ok);
+  healthWarning.hidden = !!payload.ok;
+  healthWarning.textContent = failures.map(item => item.message).join(" ") || "Health check incomplete. Open Diagnostics.";
   healthCheckedAt.textContent = `Last checked at ${new Date().toLocaleTimeString()}.`;
 
   healthOutput.innerHTML = items.map(item => {
@@ -177,10 +176,22 @@ async function refreshHealth() {
       </div>
     `;
   }).join("");
-  healthRefreshButton.disabled = false;
+}
+
+async function refreshHealth() {
+  if (healthRefreshButton.ariaBusy === "true") return;
+  healthRefreshButton.ariaBusy = "true";
+  try {
+    renderHealth(await api("/api/health"));
+  } catch (error) {
+    renderHealth({ ok: false, items: [{ message: `Health check failed. ${error.message} Retry in Diagnostics.` }] });
+  } finally {
+    healthRefreshButton.ariaBusy = "false";
+  }
 }
 
 function setActionMessage(message, tone = "") {
+  actionOutput.hidden = false;
   actionOutput.className = tone ? `action-banner ${tone}` : "action-banner";
   actionOutput.textContent = message;
 }
@@ -344,7 +355,7 @@ function refreshInspectionGuidance() {
       "queued",
       "Waiting",
       "Local validation runs automatically after a short pause. Inspect URL performs the deeper preview step.",
-      "Start Job needs a supported locally validated URL. Inspection is recommended, not required."
+      "Start download needs a supported locally validated URL. Inspection is recommended, not required."
     );
     return;
   }
@@ -459,6 +470,7 @@ async function validateUrlLocally(url, generation) {
 async function renderJobDetail(jobId) {
   selectedJobId = jobId;
   const detail = await api(`/api/jobs/${jobId}`);
+  if (selectedJobId !== jobId) return;
   const summary = detail.summary || {};
   const items = detail.items || [];
   const events = detail.events || [];
@@ -482,9 +494,10 @@ async function renderJobDetail(jobId) {
       ).join("")}</ol>`
     : '<p class="note">No lifecycle events recorded yet.</p>';
 
+  const focusSummary = jobDetailOutput.contains(document.activeElement);
   const optionsOpen = jobDetailOutput.querySelector("details[open]") !== null;
   jobDetailOutput.className = "";
-  jobDetailOutput.innerHTML = `
+  const markup = `
     <div class="detail-grid">
       <div class="detail-block">
         <h3>Summary</h3>
@@ -513,10 +526,21 @@ async function renderJobDetail(jobId) {
       </div>
     </div>
   `;
+  if (jobDetailOutput.innerHTML !== markup) {
+    jobDetailOutput.innerHTML = markup;
+    if (focusSummary) jobDetailOutput.querySelector("summary").focus({ preventScroll: true });
+  }
+}
+
+const historyWarning = document.getElementById("history-warning");
+function historyError(error) {
+  historyWarning.hidden = false;
+  historyWarning.textContent = `Could not load history. ${error.message} Retrying automatically.`;
 }
 
 async function refreshJobs() {
   const jobs = await api("/api/jobs");
+  historyWarning.hidden = true;
   if (!jobs.length) {
     jobsOutput.innerHTML = '<div class="status">No jobs yet.</div>';
     jobDetailOutput.className = "status";
@@ -525,6 +549,8 @@ async function refreshJobs() {
     return;
   }
 
+  if (!jobs.some(job => job.job_id === selectedJobId)) selectedJobId = jobs[0].job_id;
+  const focusedId = document.activeElement?.dataset.jobId;
   jobsOutput.innerHTML = jobs.map(job => {
     const isActive = selectedJobId && selectedJobId === job.job_id ? " active" : "";
     const statusClass = escapeHtml(job.status || "queued");
@@ -545,22 +571,13 @@ async function refreshJobs() {
   }).join("");
 
   for (const button of jobsOutput.querySelectorAll("[data-job-id]")) {
-    button.addEventListener("click", async () => {
-      const jobId = button.getAttribute("data-job-id");
-      await renderJobDetail(jobId);
-      await refreshJobs();
+    if (button.dataset.jobId === focusedId) button.focus({ preventScroll: true });
+    button.addEventListener("click", () => {
+      selectedJobId = button.dataset.jobId;
+      refreshJobs().catch(historyError);
     });
   }
-
-  if (!selectedJobId && jobs.length) {
-    await renderJobDetail(jobs[0].job_id);
-    await refreshJobs();
-    return;
-  }
-
-  if (selectedJobId && jobs.some(job => job.job_id === selectedJobId)) {
-    await renderJobDetail(selectedJobId);
-  }
+  await renderJobDetail(selectedJobId);
 }
 
 themeToggleButton.addEventListener("click", () => {
@@ -620,6 +637,7 @@ inspectButton.addEventListener("click", async () => {
       : payload.error || "Inspection completed.",
     payload.error ? "fail" : "ok"
   );
+  document.getElementById("inspector").open = true;
   renderInspectionSummary(payload);
   renderReadableInspection(payload);
   inspectOutput.textContent = JSON.stringify(payload, null, 2);
@@ -682,24 +700,12 @@ downloadButton.addEventListener("click", async () => {
   }
 });
 
-refreshHealth().catch(error => {
-  healthSummary.textContent = "Backend health could not be loaded.";
-  healthOutput.innerHTML = `<div class="status">${escapeHtml(String(error))}</div>`;
-  healthCheckedAt.textContent = "Health refresh failed.";
-  healthRefreshButton.disabled = false;
-});
-healthRefreshButton.addEventListener("click", () => {
-  refreshHealth().catch(error => {
-    healthSummary.textContent = "Backend health could not be loaded.";
-    healthOutput.innerHTML = `<div class="status">${escapeHtml(String(error))}</div>`;
-    healthCheckedAt.textContent = "Health refresh failed.";
-    healthRefreshButton.disabled = false;
-  });
-});
+refreshHealth();
+healthRefreshButton.addEventListener("click", refreshHealth);
 applyTheme(loadStoredTheme());
 updateUrlControls();
 initPresets(updateUrlControls);
 urlInput.disabled = false;
-refreshJobs().catch(error => { jobsOutput.textContent = String(error); });
-setInterval(() => refreshHealth().catch(() => {}), 10000);
-setInterval(() => refreshJobs().catch(() => {}), 2000);
+refreshJobs().catch(historyError);
+setInterval(refreshHealth, 10000);
+setInterval(() => refreshJobs().catch(historyError), 2000);

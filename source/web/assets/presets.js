@@ -84,12 +84,12 @@ function refreshConfigFormState() {
     configFormNote.className = dirty() ? "field-note warn" : "field-note ok";
     configFormNote.textContent = dirty()
       ? "Unsaved edits in this tab. Start uses them immediately."
-      : "Start uses this draft. Saving and applying are optional.";
+      : "Choose a different target to save a copy.";
     const save = document.getElementById("save-results");
     save.checked = draft.autotag || draft.save_results;
     save.disabled = locked || draft.autotag;
     document.getElementById("draft-effects").textContent = [
-      outputSelect.selectedOptions[0].textContent,
+      outputChoice(draft) ? outputSelect.selectedOptions[0].textContent : "Choose an output to resolve conflicting settings",
       draft.default_download_directory.trim() || "Enter a destination",
       draft.prepare_tagging && !draft.autotag ? "Prepare tagging only" : "",
       draft.autotag ? "Autotag enables Save results" : "",

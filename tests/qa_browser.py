@@ -28,6 +28,11 @@ class BrowserSmoke(unittest.TestCase):
         self.options = DownloadOptions(default_download_directory="/tmp/initial").to_dict()
         self.local_pending = False
         self.fail_history = False
+        self.health = {"ok": True, "items": [
+            {"name": name, "message": "Available", "ok": True, "details": {"path": "/tmp/" + name}}
+            for name in ("ffmpeg_binary", "ffprobe_binary", "web_runtime_directory",
+                         "config_directory", "python_dependencies")
+        ]}
         self.pending = []
         self.posts = []
         self.errors = []
@@ -53,6 +58,8 @@ class BrowserSmoke(unittest.TestCase):
         elif path.startswith("/assets/"):
             name = path.removeprefix("/assets/")
             route.fulfill(content_type=ASSET_TYPES[name], path=ASSET_DIR / name)
+        elif path == "/api/health":
+            route.fulfill(json=self.health)
         elif path == "/api/session-config":
             route.fulfill(json={"options": self.options, "save_target": self.preset(self.options)})
         elif path == "/api/presets":
@@ -114,6 +121,63 @@ class BrowserSmoke(unittest.TestCase):
                 self.page.reload()
                 expect(self.page.locator("#startup-error")).to_be_visible()
                 expect(self.start).to_be_disabled()
+
+    def test_layout_keyboard_and_diagnostics(self):
+        for width, height in ((1366, 768), (390, 844)):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": height})
+                self.page.goto("http://qa.invalid/")
+                expect(self.field).to_be_enabled()
+                # Insert text without focus or Playwright scrolling the field into view.
+                self.field.evaluate("""(input, url) => {
+                    input.value = url;
+                    input.dispatchEvent(new Event('input'));
+                }""", FIRST)
+                expect(self.start).to_be_enabled()
+                self.assertEqual(self.page.evaluate("window.scrollY"), 0)
+                controls = [self.field, self.output, self.page.locator("#download-dir"), self.start]
+                edges = []
+                for control in controls:
+                    expect(control).to_be_visible()
+                    expect(control).to_be_enabled()
+                    box = control.bounding_box()
+                    self.assertGreaterEqual(min(box["x"], box["y"]), 0)
+                    self.assertLessEqual(box["x"] + box["width"], width)
+                    edges.append(round(box["y"] + box["height"]))
+                print(f"{width} x {height} bottom edges {edges}")
+                self.assertLessEqual(max(edges), height)
+                self.field.focus()
+                for control in controls[1:]:
+                    self.page.keyboard.press("Tab")
+                    expect(control).to_be_focused()
+                self.page.click("#theme-toggle-btn")
+                self.page.click("#advanced summary")
+                self.page.click("#diagnostics-btn")
+                expect(self.page.locator("#health-output")).to_be_visible()
+                expect(self.page.locator("#quality-select")).to_be_visible()
+                self.page.click("#diagnostics-btn")
+                expect(self.page.locator("#health-output")).to_be_hidden()
+                expect(self.page.locator("#quality-select")).to_be_visible()
+                self.page.fill("#download-dir", "/" + "long" * 150)
+                self.page.evaluate("document.documentElement.style.zoom = '150%'")
+                self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_polling_preserves_focus_and_review_details(self):
+        self.page.route("**/api/jobs", lambda r: r.fulfill(json=[{"job_id": "job1", "status": "completed"}]))
+        self.page.route("**/api/jobs/job1", lambda r: r.fulfill(json={
+            "summary": {"option_snapshot": self.options},
+            "items": [{"tagging_status": "review", "tagging_reason": "Check the file"}],
+            "events": [{"event_type": "completed", "message": "Done"}],
+        }))
+        self.open()
+        expect(self.page.locator("#job-detail-output")).to_contain_text("Check the file")
+        for locator in (self.field, self.page.locator(".job-card"), self.page.locator("#job-detail-output summary")):
+            locator.focus()
+            with self.page.expect_response("**/api/jobs/job1"):
+                pass
+            expect(locator).to_be_focused()
+        self.page.keyboard.press("Enter")
+        expect(self.page.locator("#job-detail-output pre")).to_contain_text("preferred_format")
 
     def test_slow_inspection_cannot_invalidate_new_url(self):
         self.open()

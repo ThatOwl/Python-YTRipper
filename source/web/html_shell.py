@@ -28,200 +28,200 @@ def render_index_html() -> str:
 <body>
   <main>
     <div id="startup-error" role="alert" hidden>Could not load the Web UI files. Reload the page or restart the updated server.</div>
-    <section class="hero">
-      <div class="hero-topbar">
-        <div class="hero-copy">
-          <h1>Python-YTRipper Web UI</h1>
-          <p>
-            This is the first working web shell for the downloader. It is intentionally simple:
-            inspect a video or playlist URL, choose settings for this tab, start a job, and watch the job list grow.
-          </p>
-        </div>
-        <button id="theme-toggle-btn" class="secondary inline-button" type="button" aria-pressed="false">Dark Mode</button>
+    <header>
+      <h1>
+        <svg class="logo" aria-hidden="true" viewBox="0 0 36 36">
+          <rect width="36" height="36" rx="10" fill="currentColor"/>
+          <path d="M13 8v14l12-7zM10 26h16" fill="var(--on-accent)" stroke="var(--on-accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        Python-YTRipper
+      </h1>
+      <button id="diagnostics-btn" aria-controls="diagnostics" aria-expanded="false" class="quiet" type="button">
+        <span id="health-summary">Checking app...</span> · Diagnostics
+      </button>
+      <button id="theme-toggle-btn" class="quiet" type="button" aria-pressed="false">Dark Mode</button>
+    </header>
+    <div id="health-warning" role="status" class="action-banner fail" hidden></div>
+    <section id="diagnostics" class="panel stack" hidden>
+      <div class="toolbar">
+        <h2>Application health</h2>
+        <button id="health-refresh-btn" class="secondary" type="button">Refresh health</button>
+        <span id="health-checked-at" class="note"></span>
       </div>
+      <div id="health-output" class="health-list"></div>
     </section>
 
-    <section class="panel health-grid">
-      <div class="health-topbar">
-        <div class="health-summary-stack">
-          <h2>Health & Status</h2>
-          <div id="health-summary" class="health-summary">Checking backend health...</div>
+    <div class="control-grid">
+      <section class="panel stack">
+        <h2>New download</h2>
+        <div>
+          <label for="url">YouTube URL</label>
+          <input id="url" disabled type="url" aria-describedby="url-status" placeholder="Paste a video or playlist link" />
+          <div id="url-status" class="pill" role="status">Links are checked locally as you type.</div>
         </div>
-        <div class="health-controls">
-          <button id="health-refresh-btn" class="secondary inline-button" type="button">Refresh Health</button>
-          <div id="health-checked-at" class="health-meta">No health check completed yet.</div>
+        <div class="destination-row">
+          <div>
+            <label for="output-select">Output</label>
+            <select id="output-select" disabled>
+              <option value="" disabled>Choose an output</option>
+              __CHOICES__
+            </select>
+          </div>
+          <div>
+            <label for="download-dir">Download directory</label>
+            <input id="download-dir" disabled spellcheck="false" placeholder="~/Downloads/RipperDownloads" />
+          </div>
         </div>
-      </div>
-      <div class="health-reference">Paths are shown for reference only. Browser-side folder opening stays deferred for now.</div>
-      <div id="health-output" class="health-list">
-        <div class="status">Checking backend health...</div>
-      </div>
-    </section>
-
-    <section class="control-grid">
-      <div class="panel stack">
-        <h2>Download</h2>
-        <label for="url">YouTube URL</label>
-        <input id="url" disabled placeholder="https://www.youtube.com/watch?v=..." />
-        <div id="url-status" class="pill">Paste a video or playlist URL to validate it locally.</div>
-        <div class="row">
+        <div id="draft-effects" class="field-note"></div>
+        <div class="toolbar actions">
+          <button id="download-btn" type="button" disabled>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+            </svg>
+            Start download
+          </button>
           <button id="inspect-btn" class="secondary" type="button" disabled>Inspect URL</button>
-          <button id="download-btn" type="button" disabled>Start Job</button>
         </div>
-        <div id="draft-effects" class="field-note" style="overflow-wrap:anywhere"></div>
         <div id="start-status" role="status" class="action-banner">Loading settings...</div>
         <button id="retry-config" type="button" class="secondary" hidden>Retry loading settings</button>
         <button id="refresh-jobs" type="button" class="secondary" hidden>Refresh history</button>
-        <div id="inspect-state" class="subtle-card">
-          <div class="subtle-card-head">
-            <div class="subtle-card-title">Inspection Guidance</div>
-            <span id="inspect-state-pill" class="job-badge queued">Waiting</span>
-          </div>
-          <div id="inspect-state-body" class="subtle-card-body">
-            Local validation runs automatically after a short pause. Inspect URL performs the deeper preview step.
-          </div>
-          <div id="inspect-state-meta" class="subtle-card-meta">
-            Start Job needs a supported locally validated URL. Inspection is recommended, not required.
-          </div>
-        </div>
-        <div id="action-output" class="action-banner">Ready. Start with a valid YouTube video or playlist URL.</div>
-        <p class="note">The current UI supports one top-level video or playlist URL per job. Batch/file workflows can follow later.</p>
-      </div>
-
-      <div class="panel stack">
-        <h2>Settings for this tab</h2>
-        <div id="config-source-banner" class="action-banner">Loading config source...</div>
-        <div id="config-sync-banner" class="action-banner">Checking save target state...</div>
-        <details id="preset-differences" hidden>
-          <summary>Compare loaded settings with the save target</summary>
-          <div class="field-note" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
-        </details>
-        <div>
-          <label for="output-select">Output</label>
-          <select id="output-select">
-            <option value="" disabled>Choose an output to resolve conflicting settings</option>
-            __CHOICES__
-          </select>
-        </div>
+        <div id="action-output" role="status" class="action-banner" hidden></div>
         <div class="toggles-grid">
           <label><input id="autotag" type="checkbox" /> Autotag</label>
           <label><input id="save-results" type="checkbox" /> Save results</label>
-          <label><input id="no-dir-date" type="checkbox" /> Do not prefix playlist folder with date</label>
         </div>
-        <div class="field-grid">
-          <div>
-            <label for="download-dir">Download directory</label>
-            <input id="download-dir" placeholder="~/Downloads/RipperDownloads" />
+        <details id="advanced">
+          <summary>Additional settings</summary>
+          <div class="field-grid">
+            <div>
+              <label for="quality-select">Video quality</label>
+              <select id="quality-select">
+                <option value="">Best available</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div>
+              <label for="audio-quality-select">Audio quality</label>
+              <select id="audio-quality-select">
+                <option value="">Best available</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div>
+              <label for="resolution-select">Preferred resolution (may be exceeded)</label>
+              <select id="resolution-select">
+                <option value="">Best available</option>
+                <option value="144p">144p</option>
+                <option value="240p">240p</option>
+                <option value="360p">360p</option>
+                <option value="480p">480p</option>
+                <option value="720p">720p</option>
+                <option value="1080p">1080p</option>
+                <option value="1440p">1440p</option>
+                <option value="2160p">2160p</option>
+              </select>
+            </div>
+            <div>
+              <label for="abr-select">Audio bitrate</label>
+              <select id="abr-select">
+                <option value="">Best available</option>
+                <option value="48k">48 kbps</option>
+                <option value="50k">50 kbps</option>
+                <option value="56k">56 kbps</option>
+                <option value="64k">64 kbps</option>
+                <option value="96k">96 kbps</option>
+                <option value="128k">128 kbps</option>
+                <option value="192k">192 kbps</option>
+                <option value="256k">256 kbps</option>
+                <option value="320k">320 kbps</option>
+              </select>
+            </div>
+            <div>
+              <label for="fps-select">Frame rate</label>
+              <select id="fps-select">
+                <option value="0">Any</option>
+                <option value="30">Prefer 30 fps</option>
+                <option value="60">Prefer 60 fps</option>
+              </select>
+              <div class="field-note">Applied only when video streams offer multiple frame-rate choices.</div>
+            </div>
+            <label><input id="no-dir-date" type="checkbox" /> Omit date from playlist folder</label>
           </div>
-          <div>
-            <label for="preset-select">Load preset in this tab</label>
-            <select id="preset-select"></select>
-            <div class="field-note">Loading replaces this draft only.</div>
+        </details>
+        <details id="inspector">
+          <summary>Inspection details</summary>
+          <div id="inspect-state" class="subtle-card">
+            <div class="subtle-card-head">
+              <div class="subtle-card-title">Inspection Guidance</div>
+              <span id="inspect-state-pill" class="job-badge queued">Waiting</span>
+            </div>
+            <div id="inspect-state-body" class="subtle-card-body">
+              Local validation runs automatically after a short pause. Inspect URL performs the deeper preview step.
+            </div>
+            <div id="inspect-state-meta" class="subtle-card-meta">
+              Inspecting the URL is optional.
+            </div>
           </div>
-          <div>
-            <label for="quality-select">Video quality</label>
-            <select id="quality-select">
-              <option value="">Best available</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
+          <div class="inspector-shell">
+            <div id="inspect-summary" class="inspector-summary">
+              <strong>No inspection yet.</strong>
+              <span>Inspect a URL to see a readable summary here before opening the raw payload.</span>
+            </div>
+            <div id="inspect-readable" class="inspector-readable">Quick facts and preview items will appear here after inspection.</div>
+            <div class="inspector-raw">
+              <details>
+                <summary>Raw inspection payload</summary>
+                <div id="inspect-output" class="status raw-output">No inspection yet.</div>
+              </details>
+            </div>
           </div>
-          <div>
-            <label for="audio-quality-select">Audio quality</label>
-            <select id="audio-quality-select">
-              <option value="">Best available</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
-          </div>
-          <div>
-            <label for="resolution-select">Preferred resolution (may be exceeded)</label>
-            <select id="resolution-select">
-              <option value="">Best available</option>
-              <option value="144p">144p</option>
-              <option value="240p">240p</option>
-              <option value="360p">360p</option>
-              <option value="480p">480p</option>
-              <option value="720p">720p</option>
-              <option value="1080p">1080p</option>
-              <option value="1440p">1440p</option>
-              <option value="2160p">2160p</option>
-            </select>
-          </div>
-          <div>
-            <label for="abr-select">Audio bitrate</label>
-            <select id="abr-select">
-              <option value="">Best available</option>
-              <option value="48k">48 kbps</option>
-              <option value="50k">50 kbps</option>
-              <option value="56k">56 kbps</option>
-              <option value="64k">64 kbps</option>
-              <option value="96k">96 kbps</option>
-              <option value="128k">128 kbps</option>
-              <option value="192k">192 kbps</option>
-              <option value="256k">256 kbps</option>
-              <option value="320k">320 kbps</option>
-            </select>
-          </div>
-          <div>
-            <label for="fps-select">Frame rate</label>
-            <select id="fps-select">
-              <option value="0">Any</option>
-              <option value="30">Prefer 30 fps</option>
-              <option value="60">Prefer 60 fps</option>
-            </select>
-            <div class="field-note">Applied only when video streams offer multiple frame-rate choices.</div>
-          </div>
+        </details>
+      </section>
+
+      <section class="panel stack">
+        <h2>Presets</h2>
+        <div>
+          <label for="preset-select">Load in this tab</label>
+          <select id="preset-select" disabled></select>
+          <div id="config-source-banner" class="action-banner">Loading source...</div>
         </div>
         <div>
           <label for="save-target">Save to</label>
           <select id="save-target" disabled></select>
-          <div class="field-note">Choose another target to save a copy. Apply changes shared defaults only.</div>
+          <div id="config-sync-banner" class="action-banner">Checking save target...</div>
         </div>
-        <div class="row">
-          <button id="save-config-btn" type="button" disabled>Save preset</button>
+        <details id="preset-differences" hidden>
+          <summary>Compare loaded settings with the save target</summary>
+          <div class="field-note" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        </details>
+        <div class="toolbar">
+          <button id="save-config-btn" class="secondary" type="button" disabled>Save preset</button>
           <button id="reload-preset" class="secondary" type="button" disabled>Reload from disk</button>
-          <button id="apply-session-btn" class="secondary" type="button" disabled>Apply to shared session</button>
         </div>
         <div id="preset-status" class="action-banner" role="status" hidden></div>
-        <div id="config-form-note" class="field-note">Loading session config...</div>
-      </div>
-    </section>
-
-    <section class="workspace-grid">
-      <div class="panel stack workspace-panel">
-        <h2>Inspector</h2>
-        <div class="inspector-shell">
-          <div id="inspect-summary" class="inspector-summary">
-            <strong>No inspection yet.</strong>
-            <span>Inspect a URL to see a readable summary here before opening the raw payload.</span>
-          </div>
-          <div id="inspect-readable" class="inspector-readable">Quick facts and preview items will appear here after inspection.</div>
-          <div class="inspector-raw">
-            <details>
-              <summary>Raw inspection payload</summary>
-              <div id="inspect-output" class="status raw-output">No inspection yet.</div>
-            </details>
-          </div>
+        <div id="config-form-note" class="field-note">Loading settings...</div>
+        <div class="session">
+          <button id="apply-session-btn" class="quiet" type="button" disabled>Apply to shared session</button>
+          <p class="note">Sets defaults for new tabs and legacy jobs. No file is written.</p>
         </div>
-      </div>
-      <div class="panel stack workspace-panel">
+      </section>
+    </div>
+
+    <div class="workspace-grid">
+      <section class="panel stack">
         <h2>Jobs</h2>
-        <div id="jobs-output" class="jobs-list">
-          <div class="status">No jobs yet.</div>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel stack detail-panel">
-      <h2>Job Detail</h2>
-      <div id="job-detail-output" class="status">Select a job to inspect its items and events.</div>
-      <div class="note">
-        V1 note: this detail view is intentionally simple and summary-focused. It is here to make playlist and failed-job inspection useful before the larger next iteration.
-      </div>
-    </section>
+        <div id="history-warning" role="status" class="action-banner fail" hidden></div>
+        <div id="jobs-output" class="jobs-list"><div class="status">No jobs yet.</div></div>
+      </section>
+      <section class="panel stack">
+        <h2>Job details</h2>
+        <div id="job-detail-output" class="status">Select a job to inspect its items and events.</div>
+      </section>
+    </div>
   </main>
 
   <script type="application/json" id="output-settings">__OUTPUT_SETTINGS__</script>

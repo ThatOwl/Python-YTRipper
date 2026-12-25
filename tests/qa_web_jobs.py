@@ -118,6 +118,7 @@ class JobRequests(WebFixture):
         with self.tabs() as (a, b, submissions):
             destination = str(self.root / "A")
             a.fill("#download-dir", destination)
+            a.click("#advanced summary")
             a.select_option("#abr-select", "128k")
             b.select_option("#preset-select", "ah")
             expect(b.locator("#download-dir")).to_have_value(str(self.root / "B"))
