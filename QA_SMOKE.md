@@ -1,5 +1,9 @@
 # Smoke test log
 
+## Native Windows follow-up · 2026-12-25
+
+On `f962261`, the Windows read-only and open-handle cases returned 403 then 200 on retry, and 10/10 contention runs passed. QA-40 through QA-42 passed. QA-39 reproduced within the accepted interval. Two symlink skips passed separately with the original administrator token. The CLI baseline passed 5/5. The exploratory suite passed 4/9 methods and reproduced QA-43 through QA-46. [Native results, account limitations and repeat steps](QA_WINDOWS.md) and [test evidence](docs/qa/native-windows-f962261.txt) are separate from the Linux records below.
+
 ## CLI regression and controlled end-to-end checks · 2026-12-25
 
 **Decision.** The project owner accepted the documented QA-39 external-editor interval. Its deterministic reproduction remains visible and can make the acceptance command exit nonzero. The waiver covers only an external writer bypassing the lock after the final check. No change to required conflict handling for participating clients or edits during staging. See the [developer handover](QA_DEV_HANDOVER.md) and [native Windows checklist](QA_WINDOWS.md).

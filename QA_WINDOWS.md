@@ -1,8 +1,38 @@
 # Windows startup and permissions audit
 
-## Native Windows handover · WEB-01 · 2026-12-25
+## Native Windows results · WEB-01 · 2026-12-25
 
-**Pending native execution.** Test application revision `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd` with QA additions from `qa/cli-regression` (parent `846af2c`). No application files changed between these snapshots. Record the exact QA commit with the results. Earlier Windows observations below cover older releases.
+**The WEB-01 file safety checks passed on native Windows.** QA-40 through QA-42 passed. The accepted QA-39 interval reproduced exactly. The separate CLI probes reproduced QA-43 through QA-46. Keep the broader release on hold for QA-43 and the previously recorded QA-37. This run did not retest QA-37.
+
+Tested `qa/cli-regression` at `f96226129671096ce3699cfeb661a22f491f5cc1`. Its application files match `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. The transferred ZIP matched SHA-256 `d755f77878d3e5b4f8075bf3a2881be84e94a34f576803253717e51ffeb2639f`. Checked the extracted source and tests against the archive. See [captured test evidence and versions](docs/qa/native-windows-f962261.txt).
+
+| Acceptance check | Actual result |
+|---|---|
+| Separate processes, same revision | **10/10 passed.** Each dedicated run committed exactly one save, rejected one conflicting writer and matched the winning FPS on disk. The full suite also passed this test. |
+| Read-only file | **Pass.** HTTP 403 while read-only, unchanged file set and bytes. After restoring permissions, the same revision saved FPS 30 with HTTP 200. |
+| Open reader denying delete sharing | **Pass.** HTTP 403 with WinError 5 during replacement. The reader and disk retained original bytes. Closing the reader allowed HTTP 200 with the same revision and FPS 30. Both permission cases were repeated with response logging. |
+| Partial serialization and failed replacement | **Pass.** Injected failures returned 503. Files and session were unchanged, the draft remained dirty, and retry succeeded. No extra staged files were found in the checked fixture directories. Temporary lock files remained by design. |
+| Browser, slots and changes during Save | **Pass.** The stale tab conflicted, edits during staging survived, later job settings were retained, both custom identities round-tripped, and cancel then confirmed replacement worked. |
+| QA-39 | **Accepted limitation.** The forced external rename after validation produced 200 and lost the external bytes. This was the sole web assertion failure. Changes made earlier during staging were detected. |
+
+| Module | Original native result |
+|---|---|
+| `tests.test_preset_service` | 6 passed |
+| `tests.qa_web_presets` | 14 passed, 1 symlink skip |
+| `tests.qa_web_acceptance` | 13 passed, 1 symlink skip, QA-39 failed as documented |
+| Both skipped symlink tests, separate rerun | 2 passed using the original host token |
+| `tests.main_io_test` | 5 passed |
+| `tests.qa_cli_surface` | 4 of 9 methods passed. Five methods produced eight failures across QA-43 through QA-46. |
+
+**CLI risk.** Avoid `-sc 1` because it overwrote the default or loaded slot 2. `-sc 0` did nothing. Failed saves returned success alongside successful info, an apostrophe in an output path broke argument parsing and an unmatched quote terminated the prompt. MP4 merge and decode, CSV-driven MP3 preparation and decode, boolean save and reload, and invalid input handling passed. See the [developer handover](QA_DEV_HANDOVER.md).
+
+### Environment and limits
+
+Windows 11 x64 build 26200, Windows PowerShell 5.1.26100.7019, native CPython 3.14.11 (`os.name=nt`), local NTFS. WSL launched the Windows processes. All fixtures, dependencies and browser binaries were in an isolated Windows directory. Playwright 1.66.1 used Chromium headless shell 161.0.8219.4. FFmpeg and FFprobe 9.1, pytubefix 11.5.0. Media was generated locally. No live YouTube or MusicBrainz checks.
+
+The primary runs used `runas /trustlevel:0x20000`. Windows reported Administrators deny-only and `IsUserAnAdmin()=0`. The account retained high integrity and its original identity. Symlink creation returned WinError 1314. Only the two skipped link tests ran again under the original administrator token and passed. An initial link-only rerun launched in the wrong directory and imported no tests. The corrected run used the extracted project root. A fresh standard user profile, Python 3.13 and broader Windows compatibility remain unverified.
+
+### Repeat the package
 
 ### Setup
 
@@ -13,10 +43,10 @@ $env:PYTHONUTF8 = '1'
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location) 'qa-browsers'
 $env:TEMP = (New-Item -ItemType Directory -Path 'qa-temp').FullName
 $env:TMP = $env:TEMP
-py -3.13 -m venv .venv-qa
+py -3.14 -m venv .venv-qa
 $python = Join-Path (Get-Location) '.venv-qa\Scripts\python.exe'
 & $python -m pip install -r requirements.txt httpx playwright
-& $python -m playwright install chromium
+& $python -m playwright install chromium --only-shell
 & $python -c "import os, platform, sys; print(os.name, platform.platform(), sys.executable, sys.version)"
 & $python -m pip freeze
 ```

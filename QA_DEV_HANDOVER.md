@@ -2,9 +2,9 @@
 
 ## CLI regression and WEB-01 decision · 2026-12-25
 
-**Decision recorded by request of the project owner.** QA-39 is an **accepted limitation** and no longer blocks WEB-01. An external program that bypasses the lock can still lose an edit made after the last revision check and before replacement. Keep the [user warning](README_WebUI.md#api-routes) and deterministic probe. Only this precise interval is accepted. Earlier changes during staging and conflicting writes from participating clients must still be protected. QA-40 through QA-42 passed on Linux. [Native Windows verification](QA_WINDOWS.md) is pending.
+**Decision recorded by request of the project owner.** QA-39 is an **accepted limitation** and no longer blocks WEB-01. An external program that bypasses the lock can still lose an edit made after the last revision check and before replacement. Keep the [user warning](README_WebUI.md#api-routes) and deterministic probe. Only this precise interval is accepted. Earlier changes during staging and conflicting writes from participating clients must still be protected. QA-40 through QA-42 passed on Linux and [native Windows](QA_WINDOWS.md). The Windows run used a reduced token with high integrity. A fresh standard user profile remains unverified.
 
-**Hold the broader release for QA-43 and QA-37.** The CLI can overwrite an unintended preset, and an in-place media replacement can still receive stale tags. The QA-39 decision does not extend to either. Linux tests used `846af2c` with application code from `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. All four newly logged CLI issues also reproduced on pre-WEB-01 `8cfc60a`. [Full test results](QA_SMOKE.md).
+**Hold the broader release for QA-43 and QA-37.** The CLI can overwrite an unintended preset, and an in-place media replacement can still receive stale tags. The QA-39 decision does not extend to either. Linux tests used `846af2c` with application code from `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. All four CLI issues reproduced on native Windows at `f962261` and on Linux before WEB-01 at `8cfc60a`. [Full test results](QA_SMOKE.md).
 
 Run `python -m unittest tests.qa_cli_surface -v` on `qa/cli-regression` with FFmpeg, FFprobe, pytubefix and loopback access. The [subprocess cases](tests/qa_cli_surface.py) supply disposable copies and local streams. **Avoid manual CLI saves to slots 0 and 1 in working configurations.**
 
@@ -22,7 +22,7 @@ QA-44 uses the QA expectation that automation can detect failure of an explicit 
 **Accept QA-40, QA-41 and QA-42 on Linux.** Tested `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. The [smoke log](QA_SMOKE.md) records all seven suites and four additional checks on `qa/web-01-retest`. No new failures surfaced.
 
 1. **QA-39 · accepted limitation.** Run `python -m unittest tests.qa_web_acceptance.WebAcceptance.test_noncooperating_editor_before_publication -v`. The probe forces a real external replacement after [the last revision check](source/utility/preferences.py#L176) and before [the staged rename](source/utility/atomic_json.py). PUT returned 200 and discarded the other writer's bytes. The original assertion for 409 and intact external bytes remains visible as a diagnostic. An earlier edit during staging was protected, as were competing tabs and processes using the preset service.
-2. **Native Windows · blocked on a Windows host.** Run `python -m unittest tests.qa_web_acceptance -v` and `python -m unittest tests.qa_web_presets -v` separately. Check one winner plus one conflict in `test_competing_processes`, unchanged files on read-only and open-handle failures, and successful retry with the same revision after restoring access or closing the reader. Record any skips. Linux permission checks and injected replacement failures passed.
+2. **Native Windows · retested.** [The Windows run](QA_WINDOWS.md) passed 10/10 contention trials, read-only and open-handle preservation, and replacement retry. Both link tests passed separately with the original host token.
 
 | ID | Independent disposition |
 |---|---|
