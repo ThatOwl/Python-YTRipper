@@ -1,5 +1,41 @@
 # Smoke test log
 
+## Independent QA · WEB-01 retest · 2026-12-25
+
+**QA-40 through QA-42 verified on Linux. QA-39 remains reproducible.** Tested `bugfix/web-preset-edits` at `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd` from an isolated archive. The QA additions on `qa/web-01-retest` leave the application and all existing assertions unchanged. See [developer priorities](QA_DEV_HANDOVER.md).
+
+Debian 13.5 Linux x86_64, non-root, Python 3.13.5, FastAPI 0.168.4, Starlette 1.11.2, Pydantic 2.14.4, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell 161.0.8219.4, pytubefix 11.4.0, FFmpeg and FFprobe 7.1.6. Starlette warned that TestClient support for httpx is deprecated.
+
+Used a temporary home, preset files, settings, job records, queue and output directories. Real Chromium tabs connected to loopback Uvicorn for acceptance. Other tests used TestClient and controlled responses. A recording runner captured Start options. Shutdown testing used generated media. No live YouTube transfers or native Windows tests were performed.
+
+### Requested baseline on the unmodified revision
+
+Each command ran in a separate Python process. Discovery loads media stubs and overlaps focused tests.
+
+| Command | Result |
+|---|---|
+| `python -m unittest tests.qa_web_acceptance -v` | 9 passed, QA-39 failed, 1 native Windows skip |
+| `python -m unittest tests.qa_web_presets -v` | 15 passed |
+| `python -m unittest tests.test_preset_service -v` | 6 passed |
+| `python -m unittest tests.qa_browser -v` | 8 passed, including superseded inspection and preset reads |
+| `python -m unittest tests.qa_web_jobs -v` | 3 passed |
+| `python -m unittest tests.qa_web_shutdown -v` | 1 passed |
+| `python -m unittest discover -s tests -t .` | 156 passed, 11 PowerShell skips, 167 total |
+
+Rerunning [acceptance](tests/qa_web_acceptance.py) with the four added methods yielded **13 passed, 1 failed, 1 skipped**. All four passed again in each of two separate repeat runs.
+
+### Evidence and expected behavior
+
+| Scenario | Why and expected result | Observed |
+|---|---|---|
+| QA-39 · two writers | Keep the external bytes and signal 409 for overlapping changes. | **Open.** Forcing an independent replacement after the last check and immediately before rename gave 200 and lost the external bytes in both acceptance runs. During staging, 409 preserved the file and dirty draft for Save As. Cooperating processes produced one winner and one conflict. |
+| QA-40 · delayed success | Start must use the latest edits even if a submitted Autotag choice implied Save results. | **Pass.** Held a real successful PUT. Turned off Autotag, toggled Save results on then off, changed directory and chose WebM. A stale second tab conflicted. Jobs started before and after releasing the reply had distinct IDs and identical latest options in the response, job store and runner. The saved file retained the submitted choices until the follow-up Save used the new revision. |
+| QA-40 · controls and failure | Normalize untouched fields without losing later choices or advancing the revision on failure. | **Pass.** Untouched and directory-only cases normalized Save results. An Autotag-only edit preserved the later unchecked pair. Injected replacement failure returned 503, kept the draft dirty and left the file unchanged. Retry used the original revision and succeeded. |
+| QA-41 · 18 round trips | Repair invalid identities from the destination and preserve valid identities. | **Pass.** Each of slots 0 and 1 rejected unconfirmed repair of null, empty string, spaces, 0, 1 and 2.5 with 422 and unchanged bytes. Confirmed repair persisted the slot ID. Strings `"0"`, `"default"` and `"Studio Å 東京"` survived. All round trips preserved unrelated data. |
+| QA-42 · unsupported formats | Warn before replacement, keep edits on cancellation and persist only after confirmation. | **Pass.** API coverage included `flac`, `.` and whitespace, distinct from supported formats with conflicting modes. Chromium warned on `.FLAC` and required an output choice. Cancel retained the original bytes and M4A draft. Confirm sent `confirm_replace=true`. Reload showed M4A without warnings and retained the name and note. |
+| Symbolic link | Maintain legacy read compatibility while protecting the target. | **Pass.** Legacy web load and the CLI preferences reader followed the link. Named GET and PUT returned 503. Legacy web save returned 400 and the preferences writer returned false. Link and target bytes survived. |
+| Access and retry | Preserve all original bytes through permission, serialization or replacement errors. | **Pass on Linux.** File mode 0400 and parent mode 0500 blocked saves. Restoring access permitted retry. Injected serialization and replacement errors also recovered. **Windows pending** for native contention, read-only attributes, open handles and replacement retry. The native handle test skipped on Linux. |
+
 ## Independent QA · WEB-01 combined · 2026-12-23
 
 **Hold unconditional acceptance.** All seven requested suites passed. Additional tests reproduced one documented limit for external editors and three cases involving later edits or damaged settings. [The developer handover](QA_DEV_HANDOVER.md) records QA-39 through QA-42 with proposed acceptance checks. QA-5 is verified fixed on this revision.

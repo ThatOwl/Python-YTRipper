@@ -1,5 +1,20 @@
 # Developer handover
 
+## Independent QA · WEB-01 retest · 2026-12-25
+
+**Accept QA-40, QA-41 and QA-42 on Linux. Hold unconditional WEB-01 sign-off.** Tested `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. The [smoke log](QA_SMOKE.md) records all seven suites and four additional checks on `qa/web-01-retest`. No new failures surfaced.
+
+1. **QA-39 · P0 · still open.** Run `python -m unittest tests.qa_web_acceptance.WebAcceptance.test_noncooperating_editor_before_publication -v`. The probe forces a real external replacement after [the last revision check](source/utility/preferences.py#L176) and before [the staged rename](source/utility/atomic_json.py). PUT returned 200 and discarded the other writer's bytes. Acceptance requires 409 and the exact external bytes. An earlier edit during staging was protected, as were competing tabs and processes using the preset service. Keep the failing assertion visible. Either preserve a recoverable displaced version through publication or obtain explicit acceptance of the [documented limit](README_WebUI.md#api-routes) for writers outside the lock.
+2. **Native Windows · blocked on a Windows host.** Run `python -m unittest tests.qa_web_acceptance -v` and `python -m unittest tests.qa_web_presets -v` separately. Check one winner plus one conflict in `test_competing_processes`, unchanged files on read-only and open-handle failures, and successful retry with the same revision after restoring access or closing the reader. Record any skips. Linux permission checks and injected replacement failures passed.
+
+| ID | Independent disposition |
+|---|---|
+| QA-40 | **Verified fixed.** Later explicit toggles and Autotag-only changes survived. Two Start requests bracketing the held reply used identical later options through execution. A successful Save advanced the revision. A failed Save kept the previous revision and the edits for retry. |
+| QA-41 | **Verified fixed.** In both custom slots all six invalid identities required confirmation and used the destination ID on repair. Three valid strings survived unchanged, including a Unicode name. |
+| QA-42 | **Verified fixed.** Unsupported formats triggered warnings and confirmation. Cancel kept the file and draft. Confirmed M4A persisted through browser reload with the identity and extra field intact. |
+
+The documented symbolic-link behavior passed. Legacy reads followed the link. Named preset access and writes refused it. Earlier media findings were outside this retest. The entries below describe prior revisions.
+
 ## Independent QA · WEB-01 combined · 2026-12-23
 
 **Hold unconditional WEB-01 acceptance.** Tested `bugfix/web-preset-saves` at `59f9943482e757908a458acb5057150393f303ef`, including WEB-01A. All seven requested suites passed on Linux. Two independent processes and two real browser tabs respected revision conflicts. The P0 external-editor guarantee has a documented exception, reproduced as QA-39. The P1 delayed-save requirement also has a reproducible failure under QA-40. See [the smoke log](QA_SMOKE.md) for the complete matrix.

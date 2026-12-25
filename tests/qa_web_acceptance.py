@@ -325,3 +325,125 @@ class WebAcceptance(WebFixture):
             if not dialogs:
                 expect(a.locator("#preset-status")).to_contain_text("Saved Custom Preset 0")
             self.assertEqual((len(dialogs), path.read_bytes() == before), (1, True))
+
+    def test_start_while_save_pending_and_after_reply(self):
+        # The file already contains the submitted settings. Only delivery of
+        # the successful HTTP response to the first tab is delayed.
+        with self.server_tabs() as (page, other):
+            page.fill("#url", "https://www.youtube.com/playlist?list=PLdelayed")
+            expect(page.locator("#download-btn")).to_be_enabled()
+            held = []
+
+            def delay(route):
+                held.append((route, route.fetch()))
+
+            page.route("**/api/presets/default", delay, times=1)
+            page.check("#autotag")
+            page.click("#save-config-btn")
+            for _ in range(100):
+                if held:
+                    break
+                page.wait_for_timeout(20)
+            (route, response), = held
+            self.assertEqual(response.status, 200)
+            saved = response.json()
+            self.assertTrue(saved["options"]["autotag"] and saved["options"]["save_results"])
+            page.uncheck("#autotag")
+            page.check("#save-results")
+            page.uncheck("#save-results")
+            page.select_option("#output-select", "webm")
+            later = str(self.root / "after-click")
+            page.fill("#download-dir", later)
+            other.select_option("#output-select", "mp3")
+            other.click("#save-config-btn")
+            expect(other.locator("#preset-status")).to_contain_text("changed on disk")
+
+            def submit():
+                with page.expect_response(lambda r: r.request.method == "POST" and
+                                          r.url.endswith("/api/jobs")) as job:
+                    page.click("#download-btn")
+                return job.value.json()
+
+            try:
+                first = submit()
+            finally:
+                route.fulfill(response=response)
+            expect(page.locator("#preset-status")).to_contain_text("Saved Default profile")
+            expect(page.locator("#config-form-note")).to_contain_text("Unsaved")
+            second = submit()
+            self.finish_jobs()
+            expected = dict(self.options, default_download_directory=later, preferred_format="webm")
+            self.assertNotEqual(first["job_id"], second["job_id"])
+            for job in (first, second):
+                self.assertEqual(job["option_snapshot"], expected)
+                stored = self.service.job_store.get_detail(job["job_id"])
+                self.assertEqual(stored.summary.option_snapshot, expected)
+            self.assertEqual([o for _, o in self.calls], [expected, expected])
+            self.assertEqual(self.client.get("/api/presets/default").json(), saved)
+            with page.expect_response("**/api/presets/default") as retry:
+                page.click("#save-config-btn")
+            self.assertEqual(retry.value.request.post_data_json["expected_revision"], saved["revision"])
+            self.assertEqual(retry.value.json()["options"], expected)
+
+    def test_identity_round_trip_in_both_custom_slots(self):
+        for slot in ("0", "1"):
+            path = self.custom[int(slot)]
+            for value, valid in ((None, False), ("", False), ("  ", False), (0, False),
+                                 (1, False), (2.5, False), ("0", True), ("default", True),
+                                 ("Studio Å 東京", True)):
+                with self.subTest(slot=slot, identity=value):
+                    before = json.dumps({"current_preset": value, "extra": ["keep", 12]}).encode()
+                    path.write_bytes(before)
+                    target = self.client.get("/api/presets/" + slot).json()
+                    expected = value if valid else slot
+                    self.assertEqual(target["options"]["current_preset"], expected)
+                    self.assertEqual(target["requires_confirmation"], not valid)
+                    if not valid:
+                        self.assertEqual(self.put(target).status_code, 422)
+                        self.assertEqual(path.read_bytes(), before)
+                    response = self.put(target, confirm_replace=not valid)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual(response.json(), self.client.get("/api/presets/" + slot).json())
+                    stored = json.loads(path.read_bytes())
+                    self.assertEqual(stored["current_preset"], expected)
+                    self.assertEqual(stored["extra"], ["keep", 12])
+
+    def test_unsupported_format_cancel_then_confirm_and_reload(self):
+        path = self.custom[1]
+        before = b'{"preferred_format":".FLAC","current_preset":"mix","note":"retained"}'
+        path.write_bytes(before)
+        with self.server_tabs() as (page, _):
+            page.select_option("#preset-select", "1")
+            expect(page.locator("#config-source-banner")).to_contain_text("Unsupported preferred_format")
+            expect(page.locator("#output-select")).to_have_value("")
+            expect(page.locator("#save-config-btn")).to_be_disabled()
+            page.select_option("#output-select", "m4a")
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.click("#save-config-btn")
+            self.assertEqual(path.read_bytes(), before)
+            expect(page.locator("#output-select")).to_have_value("m4a")
+            expect(page.locator("#config-form-note")).to_contain_text("Unsaved")
+            page.once("dialog", lambda dialog: dialog.accept())
+            with page.expect_response("**/api/presets/1") as save:
+                page.click("#save-config-btn")
+            self.assertEqual(save.value.status, 200)
+            self.assertTrue(save.value.request.post_data_json["confirm_replace"])
+            expect(page.locator("#preset-status")).to_contain_text("Saved Custom Preset 1")
+            page.reload(wait_until="networkidle")
+            page.select_option("#preset-select", "1")
+            expect(page.locator("#output-select")).to_have_value("m4a")
+            self.assertEqual(self.client.get("/api/presets/1").json()["warnings"], [])
+            stored = json.loads(path.read_bytes())
+            self.assertEqual((stored["current_preset"], stored["note"]), ("mix", "retained"))
+
+    def test_cli_symlink_reads_and_refuses_write(self):
+        link = self.custom[2]
+        try:
+            link.symlink_to(self.audio)
+        except OSError as exc:
+            self.skipTest(f"Cannot create symbolic links here: {exc}")
+        original = self.audio.read_bytes()
+        self.assertEqual(preferences.read_preferences(link)["current_preset"], "audio_high")
+        self.assertFalse(preferences.write_preferences(self.options, link))
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(self.audio.read_bytes(), original)
