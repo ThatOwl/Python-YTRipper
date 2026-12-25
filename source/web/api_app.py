@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from application.download_job_service import DownloadJobService
@@ -15,7 +15,7 @@ from application.url_inspection_service import UrlInspectionService
 from utility.logger import get_logger
 from utility.preferences import PresetConflict
 from utility.utils import DownloadOptions
-from web.html_shell import render_index_html
+from web.html_shell import ASSET_DIR, ASSET_TYPES, render_index_html
 from web.job_request import JobOptions, JobRequest, supported_url
 
 logger = get_logger(__name__, "web_api_app_debug.log")
@@ -48,6 +48,13 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def get_index() -> str:
         return render_index_html()
+
+    @app.get("/assets/{name}", include_in_schema=False)
+    def get_asset(name: str) -> FileResponse:
+        if name not in ASSET_TYPES or not (ASSET_DIR / name).is_file():
+            raise HTTPException(404, "Asset not found")
+        return FileResponse(ASSET_DIR / name, media_type=ASSET_TYPES[name],
+                            headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/health")
     def get_health() -> dict[str, Any]:

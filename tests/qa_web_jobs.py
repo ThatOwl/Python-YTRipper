@@ -102,6 +102,18 @@ class WebFixture(unittest.TestCase):
 
 
 class JobRequests(WebFixture):
+    def test_asset_route_is_limited_and_launcher_marker_is_early(self):
+        self.assertIn(b"Python-YTRipper Web UI", self.client.get("/").content[:4096])
+        for asset in ("app.js", "draft.js", "presets.js", "ui.js", "app.css"):
+            response = self.client.get("/assets/" + asset)
+            self.assertEqual(response.status_code, 200)
+            mime = "text/css" if asset.endswith(".css") else "text/javascript"
+            self.assertEqual(response.headers["content-type"].split(";")[0], mime)
+            self.assertTrue(response.content)
+        for path in ("app.py", "html_shell.py", "app.js.map", "%2E%2E%2Fapi_app.py", "missing.js"):
+            self.assertEqual(self.client.get("/assets/" + path).status_code, 404)
+
+
     def test_tab_owns_job(self):
         with self.tabs() as (a, b, submissions):
             destination = str(self.root / "A")

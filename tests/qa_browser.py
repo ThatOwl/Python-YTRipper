@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from source.utility.utils import DownloadOptions
-from source.web.html_shell import render_index_html
+from source.web.html_shell import ASSET_DIR, ASSET_TYPES, render_index_html
 
 
 FIRST = "https://youtu.be/aqz-KE-bpKQ"
@@ -50,6 +50,9 @@ class BrowserSmoke(unittest.TestCase):
         path = urlsplit(request.url).path
         if path == "/":
             route.fulfill(content_type="text/html", body=render_index_html())
+        elif path.startswith("/assets/"):
+            name = path.removeprefix("/assets/")
+            route.fulfill(content_type=ASSET_TYPES[name], path=ASSET_DIR / name)
         elif path == "/api/session-config":
             route.fulfill(json={"options": self.options, "save_target": self.preset(self.options)})
         elif path == "/api/presets":
@@ -95,6 +98,22 @@ class BrowserSmoke(unittest.TestCase):
         route = self.held_route(self.posts, index)
         self.assertEqual(urlsplit(route.request.url).path, path)
         return route
+
+    def test_cold_load_reload_and_missing_assets(self):
+        self.open()
+        expect(self.start).to_be_enabled()
+        session = self.page.context.new_cdp_session(self.page)
+        session.send("Network.setCacheDisabled", {"cacheDisabled": True})
+        self.page.reload()
+        expect(self.field).to_be_enabled()
+        self.field.fill(SECOND)
+        expect(self.start).to_be_enabled()
+        for asset in ("draft.js", "app.css"):
+            with self.subTest(asset=asset):
+                self.page.route(f"**/assets/{asset}", lambda route: route.fulfill(status=404), times=1)
+                self.page.reload()
+                expect(self.page.locator("#startup-error")).to_be_visible()
+                expect(self.start).to_be_disabled()
 
     def test_slow_inspection_cannot_invalidate_new_url(self):
         self.open()
