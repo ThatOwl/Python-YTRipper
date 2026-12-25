@@ -150,7 +150,11 @@ class BrowserSmoke(unittest.TestCase):
                 for control in controls[1:]:
                     self.page.keyboard.press("Tab")
                     expect(control).to_be_focused()
+                theme = self.page.locator("html")
+                before = theme.get_attribute("data-theme")
+                self.assertIn(before, ("light", "dark"))
                 self.page.click("#theme-toggle-btn")
+                expect(theme).to_have_attribute("data-theme", "dark" if before == "light" else "light")
                 self.page.click("#advanced summary")
                 self.page.click("#diagnostics-btn")
                 expect(self.page.locator("#health-output")).to_be_visible()

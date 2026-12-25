@@ -59,7 +59,10 @@ class TestHealthCheckService(unittest.TestCase):
     def test_polling_never_creates_directories_preferences_or_probes(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
-            service = HealthCheckService()
+            service = HealthCheckService(
+                which_fn=lambda name: f"/bin/{name}",
+                import_spec_fn=lambda name: object(),
+            )
             with patch.object(preferences, "CONFIG_DIR", root / "config"), \
                  patch.object(preferences, "PATH_TO_DEFAULT_PREFERENCES", root / "config/default.json"), \
                  patch.object(preferences, "WEB_GUI_RUNTIME_DIR", root / "runtime"), \
