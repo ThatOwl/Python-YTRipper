@@ -1,5 +1,20 @@
 # Windows startup and permissions audit
 
+## Inspect URL · native Windows · 2026-12-26
+
+Tested `3e7e328` with the [new Chromium probes](tests/qa_web_inspection.py) on an isolated NTFS copy. Native Windows 11 build 26200, CPython 3.14.11, reduced PowerShell token with `IsUserAnAdmin()=0`, FastAPI 0.168.5, pytubefix 11.5.0, httpx 0.29.0, Playwright 1.66.1 and Chromium 161.0.8219.4. No fresh standard-account or physical phone checks.
+
+- Offline run of `python -m unittest tests.qa_web_inspection -v` took 20.38 s. Three methods passed, three failed and the live test skipped. [QA-48 through QA-50](QA_DEV_HANDOVER.md) all matched Linux.
+- At 375 × 667 and 360 × 740 the first completed banner began at 764 px. At 1280 × 500 it began at 533 px. At 1366 × 768 with 150% CSS zoom it began at 859 px. All four were outside the viewport. At normal zoom 1366 × 768 and 390 × 844 showed the banner.
+- Both live metadata cases passed in a separate process. Video took 1.63 s and the six-item playlist took 6.10 s. No jobs were submitted.
+
+For the optional metadata check in a dedicated PowerShell session, run the following from the QA project root.
+
+```powershell
+$env:YTRIPPER_QA_LIVE = '1'
+python -m unittest tests.qa_web_inspection.Inspection.test_live_video_and_playlist -v
+```
+
 ## Native Windows · WEB-03a · 2026-12-26
 
 **Replacement and contention passed.** Tested application commit `68e8316a947284fbae826ea8fb4bb5899277dd1c`. All 111 original source and test files on NTFS matched the Git archive and the Linux test copy. Ran the supplemental test module separately on both platforms. No application edits.

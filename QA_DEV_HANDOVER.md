@@ -1,5 +1,17 @@
 # Developer handover
 
+## Inspect URL · additional browser QA · 2026-12-26
+
+**Keep Inspect URL open for QA-48 through QA-50.** Tested `3e7e328f34acd7120614386f9fe151c9fcc5240c` with application code from `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Both live links produced metadata on Linux and Windows. A successful inspection can leave the visible screen unchanged. The reporter's exact URL and viewport were unavailable, so these reproductions establish plausible causes for the symptom. See [measurements and commands](QA_SMOKE.md) and [Windows results](QA_WINDOWS.md).
+
+| ID | Reproduction and evidence | Suggested acceptance |
+|---|---|---|
+| QA-48 · Medium | [Tap Inspect on 375 × 667](tests/qa_web_inspection.py#L111). The button ends at 636 px. The [completed screen](docs/qa/inspection/mobile-complete.png) shows no result. The first banner starts at 764 px and the [preview appears after scrolling](docs/qa/inspection/mobile-after-scroll.png). Also reproduced at 360 × 740, 1280 × 500 and 1366 × 768 with 150% CSS zoom. [Opening the details element](source/web/assets/app.js#L686) does not bring it into view. | Show an obvious result or error at the action, with a way to reach the details. Preserve the user's focus and avoid scrolling away from subsequent edits. Verify actual viewport intersection before any test action that scrolls. |
+| QA-49 · Medium | [Hold the first inspection response](tests/qa_web_inspection.py#L173). The button remains idle and enabled. A second click invokes a second remote check. The [handler](source/web/assets/app.js#L658) ignores superseded replies but gives no indication that work is underway. Live playlist checks took over six seconds. | Give immediate, accessible feedback. Keep one active lookup per unchanged URL, allow retry after failure and preserve QA-5 protection when the user edits the URL. |
+| QA-50 · Medium | [Make the reachability check return false](tests/qa_web_inspection.py#L148). The [service](source/application/url_inspection_service.py#L63) returns HTTP 200 through the API with no fetched info and no error string. The UI displays [“Preview ready” alongside “Not reachable”](docs/qa/inspection/unreachable.png). | Use reachability and fetched-info flags when deciding whether a preview exists. Provide accurate failed or unavailable feedback and allow retry. Preserve local eligibility for Start while inspection remains optional. |
+
+No automatic download was submitted. The repeated checks in QA-49 concern metadata requests only. No application edits were made.
+
 ## Independent QA · WEB-03a · 2026-12-26
 
 **Conditional acceptance.** The new form, asset handling, readiness checks and WEB-01 regression cases passed on the tested paths at `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Keep the polling focus requirement open for QA-47. The [Linux test matrix](QA_SMOKE.md) and [native Windows results](QA_WINDOWS.md) document coverage on `qa/web-03-acceptance`. No application changes.

@@ -1,5 +1,43 @@
 # Smoke test log
 
+## Inspect URL · real browser smoke · 2026-12-26
+
+**Reproduced missing visible feedback.** Tested `qa/web-03-acceptance` at `3e7e328f34acd7120614386f9fe151c9fcc5240c` with unchanged application code from `68e8316`. [QA-48 through QA-50](QA_DEV_HANDOVER.md) reproduced in Linux and native Windows Chromium. The exact user link and viewport were unknown.
+
+The [new suite](tests/qa_web_inspection.py) runs Playwright against real Uvicorn, page assets, URL validation, inspection services and controls. The default tests substitute external reachability and metadata, delay a real response, and inject one HTTP 503. They check the raw response against what was rendered, keyboard and touch input, result bounds, repeated clicks and recovery. Each test uses disposable storage. Run each command separately from discovery with the project dependencies, httpx, Playwright and its Chromium headless shell installed.
+
+```sh
+python -m unittest tests.test_url_inspection_service -v
+python -m unittest tests.qa_browser -v
+python -m unittest tests.qa_web_inspection -v
+YTRIPPER_QA_LIVE=1 python -m unittest tests.qa_web_inspection.Inspection.test_live_video_and_playlist -v
+```
+
+Debian 13.5 x86_64, Python 3.13.5, FastAPI 0.168.4, Starlette 1.11.2, Uvicorn 0.58.0, httpx 0.29.0, pytubefix 11.4.0, Playwright 1.66.1, Chromium 161.0.8219.4. [Native Windows](QA_WINDOWS.md) used the same QA module. Both platforms used separate temporary environments for test dependencies.
+
+| Check | Result |
+|---|---|
+| Existing service and Chromium regressions | Linux 6/6 and 13/13 passed. Their assertions did not catch the three findings. |
+| New offline tests | On each platform 3 methods passed, 3 failed and the live method skipped. Seven failed assertions include four viewport cases, two pending-state checks and one unreachable case. Linux took 22.09 s and Windows took 20.38 s. |
+| Successful workflow | Enter activated inspection. Switching from video to a playlist cleared old details, rendered six entries and preserved the selected output. Invalid input disabled Inspect and Start. |
+| Failure and retry | A metadata exception and an HTTP 503 each displayed a problem. Both could be retried without edits. An unreachable response without an error string incorrectly claimed success. |
+| Live, explicitly enabled | [Video](https://youtu.be/aqz-KE-bpKQ) and [six-item playlist](https://www.youtube.com/playlist?list=PLK-wX9rC-lPPgFaXPQuyVX-WfW8EWHA_3) both returned titles and item counts and rendered the expected preview. Linux times were 1.59 s and 6.74 s. These are individual samples. No jobs, credentials or media downloads were involved. |
+
+### QA-48 · first feedback after clicking Inspect
+
+Linux CSS pixel bounds before any scrolling to the result. The acceptance check looks for an in-view banner, title summary or state badge. DOM visibility alone passes for elements outside the viewport. Widths below 500 used mobile touch emulation. CSS zoom does not test physical devices or browser toolbar zoom.
+
+| Viewport | Zoom | Banner top–bottom | Summary top | Result |
+|---|---:|---:|---:|---|
+| 1366 × 768 | 100% | 533–553 | 819 | Title banner visible |
+| 390 × 844 | 100% | 764–784 | 1091 | Title banner visible |
+| 375 × 667 | 100% | 764–784 | 1091 | All result indicators below viewport |
+| 360 × 740 | 100% | 764–784 | 1122 | All below |
+| 1280 × 500 | 100% | 533–553 | 819 | All below |
+| 1366 × 768 | 150% | 913–943 | 1340 | All below |
+
+Compare [completed](docs/qa/inspection/mobile-complete.png) and [after scrolling](docs/qa/inspection/mobile-after-scroll.png) at 375 × 667. The controlled server returned a valid preview before the first screenshot. The [unreachable example](docs/qa/inspection/unreachable.png) is a separate failure.
+
 ## Independent QA · WEB-03a · 2026-12-26
 
 **QA-17 and QA-40 through QA-42 passed.** The only newly logged issue is [QA-47](QA_DEV_HANDOVER.md), an out-of-order job history response that disrupts focus. It predates the form change. QA-39 remains accepted. [Native Windows](QA_WINDOWS.md) was tested separately.
