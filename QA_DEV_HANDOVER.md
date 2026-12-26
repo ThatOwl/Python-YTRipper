@@ -1,5 +1,21 @@
 # Developer handover
 
+## Independent QA · WEB-03a · 2026-12-26
+
+**Conditional acceptance.** The new form, asset handling, readiness checks and WEB-01 regression cases passed on the tested paths at `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Keep the polling focus requirement open for QA-47. The [Linux test matrix](QA_SMOKE.md) and [native Windows results](QA_WINDOWS.md) document coverage on `qa/web-03-acceptance`. No application changes.
+
+### QA-47 · Medium · an older history poll hides a newly accepted job and drops keyboard focus
+
+Run `python -m unittest tests.qa_web_readiness.Readiness.test_older_poll_after_start_keeps_focused_job -v`. The [probe](tests/qa_web_readiness.py#L227) holds the real empty GET /api/jobs reply. Start a job, let its newer refresh populate the list and details, focus the new card and then release the older response. The list reads “No jobs yet.” The card and detail disappear and the active element loses its job ID. A later poll restores the card. The acceptance banner still shows the ID, the stored job survives and the recording runner was called exactly once.
+
+**Reproduced on Linux and native Windows.** The same probe failed on pre-WEB-03a `846af2c` on Linux. Ordinary polling retained field, card and summary focus. [refreshJobs](source/web/assets/app.js#L587) can apply stale history before it checks the focused card. Track request order across interval, manual and post-submit refreshes. Discard superseded list and detail replies before changing selection or focus. Verify that a stale empty list cannot replace the accepted job and that newer legitimate empty histories still render.
+
+- **QA-17 verified fixed.** Removing either executable independently from the Linux server PATH identified only the missing tool. Restoring it and retrying worked. Both platforms passed the focused FFprobe test.
+- **QA-40 through QA-42 verified.** Delayed Save, failure and retry, custom identities, malformed formats, cancellation, confirmation and two-tab conflicts passed. Native file contention, read-only and open-handle retry checks passed.
+- **QA-39 remains an accepted limitation.** The owner accepted only the external rename after validation and before publication. This supersedes the earlier open status below. The unmodified diagnostic still fails as expected. Conflicts during staging remain protected.
+
+This assessment covers WEB-03a. The separate release risks QA-37 and QA-43 from earlier QA branches were outside this pass.
+
 ## Independent QA · WEB-01 retest · 2026-12-25
 
 **Accept QA-40, QA-41 and QA-42 on Linux. Hold unconditional WEB-01 sign-off.** Tested `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. The [smoke log](QA_SMOKE.md) records all seven suites and four additional checks on `qa/web-01-retest`. No new failures surfaced.

@@ -1,5 +1,53 @@
 # Smoke test log
 
+## Independent QA · WEB-03a · 2026-12-26
+
+**QA-17 and QA-40 through QA-42 passed.** The only newly logged issue is [QA-47](QA_DEV_HANDOVER.md), an out-of-order job history response that disrupts focus. It predates the form change. QA-39 remains accepted. [Native Windows](QA_WINDOWS.md) was tested separately.
+
+Branched `qa/web-03-acceptance` directly from `task/web-download-form` at `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Used archived source, disposable settings, jobs, queues, output paths and temporary homes. Debian 13.5 x86_64 under WSL2, non-root, Python 3.13.5, FastAPI 0.168.4, Starlette 1.11.2, Pydantic 2.14.4, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell 161.0.8219.4, pytubefix 11.4.0, FFmpeg and FFprobe 7.1.6. Starlette issued its httpx deprecation warning. The checks used loopback Uvicorn, TestClient, controlled responses and local fixtures. No live YouTube or MusicBrainz testing.
+
+### Linux runs
+
+Each row ran as a fresh process with `python -m unittest` followed by the arguments below. Counts overlap. Discovery installs media stubs.
+
+| Arguments | Result |
+|---|---|
+| `tests.test_web_api_app tests.test_session_config_service tests.test_download_job_service -v` | 18 passed |
+| `discover -s tests -t .` | 158 passed, 11 PowerShell skips, 169 total |
+| `tests.qa_browser -v` | 13 passed |
+| `tests.qa_web_jobs -v` | 5 passed |
+| `tests.qa_web_presets -v` | 15 passed |
+| `tests.qa_web_shutdown -v` | 1 passed |
+| `tests.test_health_check_service tests.test_web_launcher -v` | 12 passed. Separate module runs also passed 8 and 4 respectively. |
+| `tests.qa_workflows.WorkflowChecks.test_health_flags_missing_ffprobe -v` | 1 passed |
+| `tests.test_preset_service -v` | 6 passed |
+| `tests.qa_web_acceptance -v` | 13 passed, 1 native Windows skip, 1 accepted QA-39 failure |
+| `tests.qa_web_readiness -v` | 7 passed, 1 failure under QA-47 |
+
+### Initial control bounds
+
+Bottom edges in CSS pixels from the top of the document after local URL validation, before any scrolling. [Real server checks](tests/qa_web_readiness.py#L75) used a fresh Chromium context per viewport and mobile emulation on the narrower two. Light and dark results matched. The destination length and font wrapping can change the last edge.
+
+| Viewport | URL | Output | Destination | Start |
+|---|---:|---:|---:|---:|
+| 1366 × 768 | 238 | 353 | 353 | 445 |
+| 390 × 844 | 246 | 361 | 448 | 580 |
+| 320 × 640 | 279 | 394 | 481 | 613 |
+
+All four controls were enabled and fully visible. Tab advanced through them in that order. Theme choice persisted on navigation. A long Unicode path produced no page-level horizontal overflow at 100%, 150% or 200% CSS zoom. Physical phones, browser toolbar zoom and on-screen keyboards remain outside this emulation. The original browser test with its shorter destination measured Start at 540 on 390 × 844.
+
+### Independent checks and rationale
+
+| Scenario | Expected behavior and actual evidence |
+|---|---|
+| Cold startup and reload | **Pass.** [Remove each asset](tests/qa_web_readiness.py#L35) from a disposable copy to test actual server errors. CSS, app, draft, presets and UI modules each gave 404, a visible alert and disabled Start. Cache-disabled reload after restoration fetched all five with 200 and restored Start. The launcher marker, MIME types and route restrictions passed. |
+| QA-17 and recovery | **Pass.** [Limit PATH](tests/qa_web_readiness.py#L114) to one real executable at a time. Passive diagnostics and explicit readiness named the missing executable. Python dependencies remained healthy. A failed check disabled Start. Restoring the binary, retrying and refreshing cleared the failure. |
+| Saved versus active permissions | **Pass.** [Real directory permissions](tests/qa_web_readiness.py#L141) denied a control write. The saved warning allowed a healthy alternate through to the recorded runner. Reversing the paths allowed passive health but blocked Start after explicit checking. Restoring permission and retrying succeeded without editing the path. Preset bytes and checked folders stayed clean. |
+| Permission lost after checking | **Pass.** [Revoke access after success](tests/qa_web_readiness.py#L281) to verify execution still handles the failure. With remote lookup substituted, the normal job failed during staging, displayed permission denied and left no output or tagging package. A fresh check failed. |
+| Delayed readiness and retry | **Pass.** [Held failure](tests/qa_web_readiness.py#L196) from a real invalid destination could not replace a later success after a path and WebM edit. The original browser suite also covered A → B → A, delayed success, delayed 503, current failure and retry. |
+| Polling | **Partial.** History and health polling preserved a long path, caret selection and focus without creating the draft, saved or runtime directories. Ordinary card and accepted-options focus passed. QA-47 reproduced when the earlier empty history arrived after the new job. |
+| Preset and tab safety | **Pass except accepted QA-39.** Later Save results edits, Autotag-only changes, failed Save, two competing tabs, both slot identities, damaged format confirmation and cancellation passed. An edit during staging returned 409. The forced external rename after the final check still returned 200. |
+
 ## Independent QA · WEB-01 retest · 2026-12-25
 
 **QA-40 through QA-42 verified on Linux. QA-39 remains reproducible.** Tested `bugfix/web-preset-edits` at `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd` from an isolated archive. The QA additions on `qa/web-01-retest` leave the application and all existing assertions unchanged. See [developer priorities](QA_DEV_HANDOVER.md).

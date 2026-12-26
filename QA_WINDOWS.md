@@ -1,5 +1,24 @@
 # Windows startup and permissions audit
 
+## Native Windows · WEB-03a · 2026-12-26
+
+**Replacement and contention passed.** Tested application commit `68e8316a947284fbae826ea8fb4bb5899277dd1c`. All 111 original source and test files on NTFS matched the Git archive and the Linux test copy. Ran the supplemental test module separately on both platforms. No application edits.
+
+Windows 11 x64 build 26200, PowerShell 5.1.26100.7019, native Python 3.14.11, local NTFS. WSL launched PowerShell with `runas /trustlevel:0x20000`. Administrators was deny-only and `IsUserAnAdmin()` returned 0. The original account retained high integrity. This does not establish fresh standard-account compatibility. Used a new virtual environment, isolated browser and shared temporary directory for competing processes. FastAPI 0.168.5, Starlette 1.11.2, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell 161.0.8219.4 and pytubefix 11.5.0.
+
+| Native check | Result against acceptance criteria |
+|---|---|
+| `test_competing_processes` | 10/10 independent runs passed. Each had one winner, one conflict and the winning FPS persisted. |
+| `test_read_only_file_and_folder_preserve_original_then_retry` | File attribute blocked Save with HTTP 403. Original bytes survived. Removing read-only allowed the same revision to save FPS 30 with HTTP 200. The directory mode case is POSIX-only. |
+| `test_windows_open_handle_blocks_replacement_then_retry` | HTTP 403 and WinError 5 while the reader held the target. Reader and disk retained original bytes. Closing the reader allowed HTTP 200 on the same revision. The two permission cases were repeated to log response codes. |
+| `tests.test_preset_service`, `tests.test_health_check_service`, isolated QA-17 | 6/6, 8/8 and 1/1 passed. |
+| `tests.qa_browser`, `tests.qa_web_jobs` | 13/13 and 5/5 passed. |
+| `tests.qa_web_presets` | 14 passed, 1 symlink skip. Injected serialization and replacement failures returned 503 and preserved bytes and draft through retry. |
+| `tests.qa_web_acceptance` | 13 passed, 1 symlink skip and only the accepted QA-39 failure. Both link creation skips reported WinError 1314. |
+| `tests.qa_web_readiness` | 4 passed, 1 failure under [QA-47](QA_DEV_HANDOVER.md), 3 POSIX-only skips for controlled PATH and permission changes. These three passed on Linux. |
+
+**Windows control bounds.** URL, Output, Destination and Start bottom edges were 238, 353, 353, 445 on desktop at 1366 × 768 and 246, 361, 448, 580 at both 390 × 844 and 320 × 640. Both themes matched. The [smoke log](QA_SMOKE.md) records the method and full command list.
+
 ## Retest on feature/one-click-setup at `0860de3`
 
 I repeated the original cases on 2026-12-20 using disposable NTFS copies and the same reduced-privilege Windows token. The original findings below describe `d38fe7c`. Use this section for the current branch.
