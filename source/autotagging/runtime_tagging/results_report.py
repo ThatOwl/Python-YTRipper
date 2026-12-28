@@ -241,6 +241,7 @@ class TaggingResultsReport:
         # Without a tagging job, distinguish repeated playlist entries by
         # their ordinal among matching rows. Replaying the same list is stable.
         counts: dict[str, int] = {}
+        seen: set[str] = set()
         for row in rows:
             key = self._row_key(row)
             if not row["job_id"]:
@@ -248,6 +249,10 @@ class TaggingResultsReport:
                 counts[key] = ordinal + 1
                 if ordinal:
                     key = f"{key}\0{ordinal}"
+            # Reject ambiguous rows before either caller can overwrite an entry.
+            if key in seen:
+                raise ValueError(f"Duplicate results report key: {key!r}")
+            seen.add(key)
             yield key, row
 
     @staticmethod
