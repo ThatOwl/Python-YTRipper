@@ -1,4 +1,3 @@
-import shlex
 import sys
 
 from cli.cli_command import CommandCLI
@@ -41,8 +40,7 @@ def main():
 
             cli.run(command)
 
-    cmdline = " ".join(shlex.quote(arg) for arg in args)
-    return CommandCLI().run(cmdline)
+    return CommandCLI().run(args)
 
 
 if __name__ == "__main__":

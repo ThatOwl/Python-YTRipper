@@ -295,10 +295,17 @@ class CommandCLI(CLIBase):
     def _split_command(command: str) -> list[str]:
         return split_prompt_command(command)
 
-    def _parse_args(self, command: str) -> argparse.Namespace | None:
+    def _parse_args(self, command: str | list[str]) -> argparse.Namespace | None:
         self._last_parse_exit_code = 0
         try:
-            return self.parser.parse_args(self._split_command(command))
+            tokens = self._split_command(command) if isinstance(command, str) else command
+        except ValueError as exc:
+            self._last_parse_exit_code = 2
+            logger.error("Invalid command: %s", exc)
+            return None
+
+        try:
+            return self.parser.parse_args(tokens)
         except SystemExit as exc:
             self._last_parse_exit_code = exc.code if isinstance(exc.code, int) else 1
             if self._last_parse_exit_code == 0:
@@ -629,7 +636,7 @@ class CommandCLI(CLIBase):
         print("------ Starting Download ------")
         return self._download_single_url(args.url, effective_options)
 
-    def run(self, command: str) -> int:
+    def run(self, command: str | list[str]) -> int:
         args = self._parse_args(command)
 
         if args is None:
