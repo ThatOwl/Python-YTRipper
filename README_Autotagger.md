@@ -549,7 +549,19 @@ location before restoring it to an empty destination. Compare both recordings
 if a destination exists. The file called edited or output with the same media
 suffix is staging data when its name differs from the original name.
 
-Avoid concurrent edits. A writer holding the old file open can still lose
-writes after the last backup check and before or after unlink. There is no
-power-loss guarantee. A missing receipt after publication needs manual review.
-Check the actual tags and source before retrying.
+Each successful automatic tag rewrite retains the displaced recording as
+`.ytripper-*/media.original` until you remove it. Budget one extra recording
+per rewrite. A duplicate handled by an existing receipt creates no extra copy.
+The worker logs the mapping and records `write_result.recovery_path` in the
+queue package. Queue cleanup does not delete these files. The non-audio
+suffix keeps them out of automatic directory scans.
+
+An editor holding the old file open can still save to that recovery file,
+even after the worker finishes. Such a late save does not update the public
+track or change a completed job's status. Close editors before inspecting
+or removing backups. Copy the recovery file to a separate location with
+the original audio extension, compare the recordings and tags, and keep
+any edits you need before deleting a recovery copy. A failed verification
+can leave the displaced recording under its original name instead. Check
+the path in the failure message. There is no power-loss guarantee.
+A missing receipt after publication needs manual review.

@@ -168,3 +168,44 @@ class MediaPublication(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), b"external")
         backup, = self.root.glob(".ytripper-*/song.mp3")
         self.assertEqual(backup.read_bytes(), b"input")
+
+    def test_retained_original_is_recorded_and_reused_on_duplicate(self):
+        first, state = self.worker._maybe_write_tags(self.payload.copy())
+        self.assertEqual(state, "written")
+        backup = Path(first["write_result"]["recovery_path"])
+        self.assertEqual(backup.read_bytes(), b"input")
+        self.assertEqual(backup.suffix, ".original")
+        duplicate, state = self.worker._maybe_write_tags(self.payload.copy())
+        self.assertEqual(state, "written")
+        self.assertEqual(duplicate["write_result"], first["write_result"])
+        self.writer.write_candidate.assert_called_once()
+
+    @unittest.skipUnless(os.name == "posix", "requires an editor that allows rename")
+    def test_old_handle_can_save_after_worker_returns(self):
+        with self.path.open("r+b") as editor:
+            payload, state = self.worker._maybe_write_tags(self.payload.copy())
+            self.assertEqual(state, "written")
+            editor.write(b"late edit")
+            editor.flush()
+            os.fsync(editor.fileno())
+        self.assertEqual(self.path.read_bytes(), b"tagged")
+        backup = Path(payload["write_result"]["recovery_path"])
+        self.assertEqual(backup.read_bytes(), b"late edit")
+        self.assertEqual(verified_digest(self.queue, self.path, "url"), media_digest(self.path))
+
+    def test_edit_after_backup_digest_fails_and_keeps_external_bytes(self):
+        from autotagging.runtime_tagging import media_identity
+
+        def edit_after_check(path):
+            digest = media_digest(path)
+            if path.name == self.path.name and self.path.exists():
+                path.write_bytes(b"other")
+            return digest
+
+        with patch.object(media_identity, "media_digest", side_effect=edit_after_check), \
+                patch("autotagging.runtime_tagging.worker.remember_download") as receipt:
+            with self.assertRaisesRegex(OSError, "Recover displaced media"):
+                self.worker._maybe_write_tags(self.payload.copy())
+            receipt.assert_not_called()
+        backup, = self.root.glob(".ytripper-*/song.mp3")
+        self.assertEqual(backup.read_bytes(), b"other")

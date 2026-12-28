@@ -417,13 +417,17 @@ class TaggingWorker:
                     return payload, "review"
                 raise ValueError(f"Media changed since download. Refusing automatic tag write: {path}")
             else:
-                result, digest, identity = self._stage_and_publish(path, original, payload, candidate_obj)
+                result, digest, identity, recovery = self._stage_and_publish(
+                    path, original, payload, candidate_obj,
+                )
                 payload["write_result"] = result.to_dict()
                 if result.success:
+                    payload["write_result"]["recovery_path"] = str(recovery)
+                    logger.info("Retained original of %s at %s", path, recovery)
                     receipt = {
                         "identity": identity,
                         "input_sha256": current,
-                        "result": result.to_dict(),
+                        "result": dict(payload["write_result"]),
                     }
                     payload["media_sha256"] = digest
                     try:
@@ -455,13 +459,14 @@ class TaggingWorker:
 
     def _stage_and_publish(
         self, path: Path, original: os.stat_result, payload: dict, candidate: TagCandidate,
-    ) -> tuple[TagWriteResult, str | None, dict | None]:
+    ) -> tuple[TagWriteResult, str | None, dict | None, Path | None]:
         expected = payload["media_sha256"]
         directory = Path(tempfile.mkdtemp(dir=path.parent, prefix=".ytripper-"))
         staged = directory / ("edited" + path.suffix)
         if staged.name.casefold() == path.name.casefold():
             staged = directory / ("output" + path.suffix)
         owned = None
+        retained = False
         try:
             with staged.open("x+b") as edit:
                 owned = os.fstat(edit.fileno())
@@ -471,7 +476,7 @@ class TaggingWorker:
                     raise ValueError(f"Media changed while copying: {path}")
                 result = self.tag_writer.write_candidate(edit, candidate)
                 if not result.success:
-                    return result, None, None
+                    return result, None, None, None
                 edit.flush()
                 os.fsync(edit.fileno())
                 digest = digest_handle(staged, edit)
@@ -485,12 +490,14 @@ class TaggingWorker:
             if not os.path.samestat(owned, staged.lstat()):
                 raise ValueError(f"Staged file changed: {staged}")
             staged.chmod(original.st_mode & 0o777)
-            with publish_edit(path, staged, original, expected):
+            with publish_edit(path, staged, original, expected) as recovery:
                 with path.open("rb") as published:
                     if (not os.path.samestat(owned, os.fstat(published.fileno()))
                             or digest_handle(path, published) != digest):
                         raise ValueError(f"Published media changed: {path}")
-                    return result, digest, write_identity(payload, published)
+                    identity = write_identity(payload, published)
+            retained = True
+            return result, digest, identity, recovery
         finally:
             # Never recursively remove a recovery copy or a foreign file.
             try:
@@ -498,10 +505,11 @@ class TaggingWorker:
                     staged.unlink()
             except FileNotFoundError:
                 pass
-            try:
-                directory.rmdir()
-            except OSError:
-                logger.warning("Check retained media files in %s", directory)
+            if not retained:
+                try:
+                    directory.rmdir()
+                except OSError:
+                    logger.warning("Check retained media files in %s", directory)
 
     def _apply_retention_policy(self) -> dict[str, list[Path]]:
         deleted = self.queue_store.apply_retention_policy(
