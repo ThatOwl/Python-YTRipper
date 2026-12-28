@@ -530,3 +530,38 @@ The biggest missing functional areas are:
   - review persistence is real and useful for operator tracking
   - automatic “override and retry writes with the saved manual fields” is not finished yet
 - This is worth calling out clearly for DAU workflows so people do not assume override persistence already equals override application.
+
+### Automatic tagging and interrupted publication
+
+The worker edits a verified private copy beside the download. Allow space for
+another copy and write access to the directory and file. Publication changes
+the file identity and preserves basic permission bits. Ownership, custom ACLs
+and extended attributes may differ. POSIX filesystems must support hard links.
+On Windows an open file can prevent the rename.
+
+The queue lock coordinates application writers only. After checking the source
+again the worker moves it into a hidden `.ytripper-*` directory under its
+original name, checks the displaced recording and installs the edit only if the
+destination is still absent. The path can be missing briefly during this
+check. A competing creation wins. If restoration fails or the process stops,
+stop other writers and inspect that directory. Copy the original to a safe
+location before restoring it to an empty destination. Compare both recordings
+if a destination exists. The file called edited or output with the same media
+suffix is staging data when its name differs from the original name.
+
+Each successful automatic tag rewrite retains the displaced recording as
+`.ytripper-*/media.original` until you remove it. Budget one extra recording
+per rewrite. A duplicate handled by an existing receipt creates no extra copy.
+The worker logs the mapping and records `write_result.recovery_path` in the
+queue package. Queue cleanup does not delete these files. The non-audio
+suffix keeps them out of automatic directory scans.
+
+An editor holding the old file open can still save to that recovery file,
+even after the worker finishes. Such a late save does not update the public
+track or change a completed job's status. Close editors before inspecting
+or removing backups. Copy the recovery file to a separate location with
+the original audio extension, compare the recordings and tags, and keep
+any edits you need before deleting a recovery copy. A failed verification
+can leave the displaced recording under its original name instead. Check
+the path in the failure message. There is no power-loss guarantee.
+A missing receipt after publication needs manual review.

@@ -4,8 +4,9 @@ import hashlib
 import json
 import os
 import stat
+from contextlib import contextmanager
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 
 from utility.atomic_json import write_json
 
@@ -88,3 +89,53 @@ def matching_write(queue_dir: Path, path: Path, handle: BinaryIO, digest: str, p
     if isinstance(result, dict) and result.get("success") is True and isinstance(result.get("wrote_fields"), list):
         return result
     return None
+
+
+def _install_if_absent(source: Path, destination: Path) -> None:
+    # Windows rename refuses an occupied destination. POSIX rename overwrites it.
+    if os.name == "nt":
+        source.rename(destination)
+    else:
+        os.link(source, destination, follow_symlinks=False)
+        source.unlink()
+
+
+@contextmanager
+def publish_edit(path: Path, staged: Path, original: os.stat_result, expected: str) -> Iterator[Path]:
+    """Yield the recovery path and retain the original inode even after success."""
+    backup = staged.parent / path.name
+    if os.name != "nt":
+        # Fail before moving the original on volumes without hard links.
+        probe = staged.with_suffix(".link-test")
+        os.link(staged, probe)
+        probe.unlink()
+    path.rename(backup)
+    try:
+        # A non-participating writer may have won the race with rename.
+        if not os.path.samestat(original, backup.lstat()) or media_digest(backup) != expected:
+            raise ValueError(f"Media changed during publication: {path}")
+        _install_if_absent(staged, path)
+    except BaseException:
+        try:
+            _install_if_absent(backup, path)
+        except OSError as exc:
+            raise OSError(f"Cannot restore {path}. Recover displaced media from {backup}") from exc
+        raise
+    # Installation alone does not establish that the edited file is intact.
+    # Never restore over a potentially unrelated file at the public path.
+    recovery = staged.parent / "media.original"
+    try:
+        if media_digest(backup) != expected:
+            raise OSError("Original edited through an open handle")
+        yield recovery
+        # Compare again across verification of the public output. An open
+        # writer can save without changing the file ID or even the size.
+        with backup.open("rb") as displaced:
+            if (not os.path.samestat(original, os.fstat(displaced.fileno()))
+                    or digest_handle(backup, displaced) != expected):
+                raise OSError("Original changed during output verification")
+        # Never discard the inode. Even a save after worker exit must be
+        # recoverable. Use a non-media suffix to avoid recursive audio scans.
+        _install_if_absent(backup, recovery)
+    except (OSError, ValueError) as exc:
+        raise OSError(f"{exc}. Recover displaced media from {backup}") from exc
