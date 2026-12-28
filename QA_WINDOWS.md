@@ -1,5 +1,20 @@
 # Windows startup and permissions audit
 
+## Publication retest on NTFS · 28 December 2026
+
+Native Windows 11 build 26200, CPython 3.14.11, FFmpeg and FFprobe 9.1, FastAPI 0.170.1, pytubefix 11.5.0, httpx 0.29.0, Mutagen 1.48.1. Exported separate source, config and test trees from the [exact revisions](QA_SMOKE.md) to NTFS. Used Windows PowerShell, a temporary venv and per-revision HOME, USERPROFILE, TEMP and TMP. Targeted native runs used the existing administrator token. Standard-user permissions, ACL preservation and a fresh install remain outside this result.
+
+| Revision | Native evidence |
+|---|---|
+| `6de884b` → `1d30f38` → `c99cc5c` | Unchanged boundary tests passed 1/3, 2/3 and 3/3 respectively. Stage truncation stopped losing the original at the middle revision. Only the complete fix preserved the late edit. |
+| `1d30f38` | Publication 4/4, developer publication 7/7, supplemental installed-output checks 3/3. |
+| `c99cc5c` | Publication 4/4, developer publication 9 passed with one POSIX-only skip, supplemental installed-output, retained-original and storage checks 7/7. Original in-place copies, rename, duplicate MP3/M4A writes and both interrupted queue outcomes passed. |
+| `3cae087` → `aa3987b` | First update went from 0/2 to 2/2. Duplicate-ID replay passed on both. Report candidate passed developer cases 4/4, thread/process stress, both real writer orders, report repairs 2/2 and matching untagged claim. QA-53 reproduced on both. |
+
+**Sharing modes.** An ordinary open reader blocked rename with WinError 32. The original stayed byte-identical with no staging residue. Closing and retrying succeeded. A CreateFileW editor allowing read, write and delete sharing saved through its existing handle after a separate worker process exited successfully. The recovery copy held the exact edited MP3, including title “Editor saved”. The public file still had “Song”. FFmpeg decoded both and the successful CSV and receipt remained unchanged. This native probe covers the scenario skipped by the POSIX-only developer method.
+
+**Storage and restart.** Three sessions made one transfer and three rewrites. The three retained originals totaled 76,575 bytes alongside 25,883 public bytes. Queue pruning preserved the late edit. Forced process exits before install, after install and after backup retention preserved the original. Manual restore and retry succeeded for a missing destination. An installed edit lacking a receipt went to review without rewriting. [Full reproduction and remaining risks](QA_DEV_HANDOVER.md).
+
 ## Native candidate verification · 28 December 2026
 
 Native Windows 11 build 26200, Windows PowerShell through WSL, CPython 3.14.11, FFmpeg and FFprobe 9.1, FastAPI 0.169.1, pytubefix 11.5.0, Mutagen 1.48.1 and httpx 0.29.0. Used separate NTFS archives exported from each [tested revision](QA_SMOKE.md#independent-fix-candidates--28-december-2026), a temporary venv and isolated HOME, USERPROFILE, TEMP and TMP. This run used the existing administrator token. It establishes file sharing behavior. Fresh installation and standard-user ACLs remain unverified. Targeted tests only.

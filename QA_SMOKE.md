@@ -1,5 +1,60 @@
 # Smoke test log
 
+## Independent publication retest · 28 December 2026
+
+[Developer verdicts and QA-53](QA_DEV_HANDOVER.md) · [Native NTFS observations](QA_WINDOWS.md) · [Supplemental probes](tests/qa_publication_retest.py)
+
+Each revision ran at its own detached HEAD with disposable storage. Used the unmodified `tests/qa_candidate_media.py` from `226c13429630cc38b21a8ffef168cdd6648a96ef`. Verified Git blob `2588c919415175482f241f1f2f0f163d4bac2f9a` in the Linux and Windows copies. New checks live in a separate module. The QA evidence branch carries the original application baseline. Run against the exact revisions below.
+
+| Revision | Linux discovery passes / skips | Independent result |
+|---|---|---|
+| `6de884bec2b0a7701007049c8a4da6afd5fa0ff2` | 163 / 11 | Parent reproduced loss after stage truncation and the late edit. |
+| `1d30f38bf502e4619c0fdd558bc397f02c10bacc` | 165 / 11 | QA-51 verified. Publication boundaries 2/3, only late edit failed. Developer publication 7/7. |
+| `c99cc5cf96226c7b0b6efd4a76f13f60751e4ed4` | 168 / 11 | QA-51 and QA-37 verified together. Boundaries 3/3, developer publication 10/10. |
+| `3cae087700b936f77688d8108284d06170ab8c2f` | 160 / 11 | Parent reproduced both first-update conflicts. Duplicate-ID replay passed. |
+| `aa3987bb9ac66a45be9e1cf754ab141dff9160a8` | 161 / 11 | QA-52 verified. First update 2/2, replay 1/1, developer report 4/4. QA-53 remains open. |
+
+Unprivileged Debian 13 under WSL2, Python 3.13.5, FFmpeg and FFprobe 7.1.6, Mutagen 1.48.1, pytubefix 11.4.0, FastAPI 0.168.4, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell build 1260. Generated media, explicit metadata and loopback only. No live YouTube or MusicBrainz testing. Discovery skipped 11 PowerShell installer tests per run.
+
+### Publication, interruption and recovery
+
+- **Damaged output.** In both media candidates, truncating staging preserved the good original. [Immediately after real installation](tests/qa_publication_retest.py#L69) I separately truncated the public file and replaced it with another decodable MP3. Both failures preserved the competing bytes, kept the source record unchanged, reported failure in the queue and CSV and gave the correct recovery path. Moving the damaged or competing file aside, restoring the original to the vacant path and retrying yielded written tags and a full decode. Neither recovery copy nor competing bytes changed.
+- **Abrupt termination.** Killing a child after displacement left the destination missing. Resume failed safely, manual restore and retry passed. Exit after installation or after retention but before the receipt left the original recoverable. Resume produced review without another write or a media mtime change. The latter boundary applies to `c99cc5c` only. Both media revisions passed 3/3 Linux publication checks with one Windows-only skip. Link, read-only, rename, copy, receipt failure and MP3/M4A duplicate controls passed.
+- **Late saves.** On `c99cc5c`, forced edits on either side of the backup digest retained the edited bytes and failed safely. A [real save after the worker process exited](tests/qa_publication_retest.py#L116) reached the inode recorded by both the package and receipt at `write_result.recovery_path`. The external title and bytes survived close and queue pruning. The public track, receipt and written CSV stayed unchanged. Both files decoded.
+- **Storage.** A verified same-session duplicate reused the recovery path. Three fresh downloader sessions against one URL and queue made one transfer and three tag rewrites. Linux retained 77,810 bytes across three originals plus a 26,295-byte published track. Originals persist beside the track as `.ytripper-*/media.original` until manual removal. Publication temporarily moves the original out of the public path. POSIX requires hard links. File identity changes and ACLs, ownership and extended attributes can differ. No power-loss guarantee was tested.
+
+### Reporting and combined controls
+
+QA-52 rejected a changed URL or output path with a matching nonempty job ID in either writer order. In each [repair test](tests/qa_publication_retest.py#L175), the conflict preserved the CSV and left a report-only marker. Retry exited 1 until the seed was restored, then exited 0 with one written row, no failed marker, and unchanged audio bytes and mtime. Valid worker-first and downloader-first updates, duplicate-ID rejection and legitimate untagged claims passed. A blank-ID replacement row with the same path and a different URL was lost on both revisions (QA-53). Four threads and four processes each merged 120 updates into 60 correct rows.
+
+Each candidate passed worker 8/8, release 16/16 and recovery 24/24. Integrity passed 6/7 on each independent branch. The media branches lacked QA-38 and the report branch lacked QA-37. A disposable archive of `68e8316` with the full diffs for `93ab8c1`, `c99cc5c`, `aa3987b` and `39332c0` applied in order passed discovery 175 with 11 skips, integrity 7/7, original candidate media 9 with one Windows skip, release 16/16 and recovery 24/24. Supplemental checks were 10/11 with QA-53 outstanding. CLI was 8/9 with only deferred QA-44 failing. There is no combined commit.
+
+### Focused reproduction
+
+Use a disposable copy per SHA with project requirements and FFmpeg and FFprobe on PATH. The following Bash example uses the full media fix. Repeat setup for the report SHA before running report tests. Install httpx and Playwright with Chromium for the wider suites and set PLAYWRIGHT_BROWSERS_PATH before changing HOME. Run discovery in its own process to isolate its stubs.
+
+```bash
+set -eo pipefail
+rev=c99cc5cf96226c7b0b6efd4a76f13f60751e4ed4
+run=$(mktemp -d)
+git archive "$rev" | tar -xf - -C "$run"
+git archive 226c134 tests/qa_candidate_media.py | tar -xf - -C "$run"
+git archive qa/publication-retest tests/qa_publication_retest.py | tar -xf - -C "$run"
+cd "$run"
+export HOME="$run/home" PROJECT_ROOT="$run" PYTHONPATH="$run/source"
+mkdir "$HOME"
+python -m unittest tests.qa_candidate_media.PublicationBoundaries tests.qa_candidate_media.Publication -v
+python -m unittest tests.qa_publication_retest.Installed tests.qa_publication_retest.Retained tests.qa_publication_retest.Storage -v
+```
+
+For `1d30f38` omit Retained and Storage and expect the original late-save assertion to fail. For `aa3987b` use the following commands after setup. The last test reproduces QA-53.
+
+```bash
+python -m unittest tests.qa_candidate_media.FirstReportUpdate tests.qa_candidate_media.Replay -v
+python -m unittest tests.qa_publication_retest.ReportRepair tests.qa_publication_retest.MatchingUntagged -v
+python -m unittest tests.qa_publication_retest.UntaggedConflict -v
+```
+
 ## Independent fix candidates · 28 December 2026
 
 **HOLD for QA-51 and residual QA-37.** [Detailed findings](QA_DEV_HANDOVER.md) · [Native Windows](QA_WINDOWS.md). Each candidate has the single parent `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Tested at detached HEAD in its own worktree. The separate evidence branch contains QA files and the baseline application. Run candidate tests against the listed SHAs.

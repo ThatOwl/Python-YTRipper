@@ -2,7 +2,7 @@
 
 Python-YTRipper · 28 December 2026
 
-**Updated after independent candidate testing.** Start with [the candidate verdicts](QA_DEV_HANDOVER.md) and [tested revisions](QA_SMOKE.md). QA-43, QA-38 and QA-45–46 passed their original checks on separate fixes. Hold for QA-51 and residual QA-37. Track QA-52 separately. QA-44 is deferred. Check what has landed before retesting. The instructions below preserve the pre-fix baseline.
+**Publication retest completed.** Read [the current verdicts](QA_DEV_HANDOVER.md) and [tested revisions](QA_SMOKE.md). QA-51 and residual QA-37 passed together on c99cc5c. Confirm the manual retention policy with the owner before rollout. QA-52 passed on aa3987b. Track QA-53 for unrelated untagged report rows. QA-44 remains deferred. QA-43, QA-38 and QA-45–46 previously passed their own checks. Verify what has landed before retesting. The baseline below is historical.
 
 ## Earlier assignment
 
