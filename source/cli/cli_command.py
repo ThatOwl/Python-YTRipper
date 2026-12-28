@@ -319,6 +319,12 @@ class CommandCLI(CLIBase):
         return self.config_service.resolve_load_preset(value)
 
     def _normalize_save_config_path(self, value: str | None) -> Path | None:
+        # Only CLI saves give slot numbers precedence over legacy boolean aliases.
+        slot = (value or "").strip()
+        if slot.isdecimal() and len(slot) == 1:
+            if not slot.isascii():
+                raise ValueError("Custom preset ids must be ASCII digits 0-9.")
+            return preferences.PATHS_TO_CUSTOM_PRESETS[int(slot)]
         return self.config_service.resolve_save_config_path(
             value,
             loaded_preset_path=self.loaded_preset_path,
