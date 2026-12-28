@@ -1,3 +1,4 @@
+import csv
 import datetime
 import sys
 import tempfile
@@ -9,11 +10,86 @@ SOURCE_ROOT = PROJECT_ROOT / "source"
 if str(SOURCE_ROOT) not in sys.path:
     sys.path.insert(0, str(SOURCE_ROOT))
 
+from autotagging.runtime_tagging.results_report import TaggingResultsReport
 from infrastructure.os_interactions import OSInteractions
 from utility.utils import DownloadResult
 
 
 class TestSaveDownloadResults(unittest.TestCase):
+    def test_single_job_identity_is_checked_in_both_write_orders(self):
+        report = TaggingResultsReport()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.csv"
+            result = DownloadResult(success=True, errors=[], video_url="source-url",
+                                    output_path=Path("song.mp3"), tagging_job_id="job")
+            payload = {"job_id": "job", "source": {"url": result.video_url}, "state": "written",
+                       "final_output_path": "song.mp3", "result_report": {"report_path": str(path)}}
+
+            def downloader():
+                report.upsert_download_results([result], report_path=path)
+
+            def worker():
+                report.update_from_package(payload)
+
+            for seed, update in ((downloader, worker), (worker, downloader)):
+                path.unlink(missing_ok=True)
+                seed()
+                original = path.read_bytes()
+                for old, new in ((b"source-url", b"other-url"), (b"song.mp3", b"other.mp3")):
+                    with self.subTest(first=seed.__name__, field=old):
+                        edited = original.replace(old, new)
+                        self.assertNotEqual(edited, original)
+                        path.write_bytes(edited)
+                        with self.assertRaises(ValueError):
+                            update()
+                        self.assertEqual(path.read_bytes(), edited)
+                path.write_bytes(original)
+                update()
+                with path.open(newline="", encoding="utf-8") as handle:
+                    row, = csv.DictReader(handle)
+                self.assertEqual((row["job_id"], row["tag_state"]), ("job", "written"))
+
+    def test_duplicate_jobs_block_downloader_worker_and_replay_until_repaired(self):
+        report = TaggingResultsReport()
+        result = DownloadResult(success=True, errors=[], video_url="original", tagging_job_id="job")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.csv"
+            payload = {"job_id": "job", "source": {"url": "original"}, "state": "written",
+                       "final_output_path": "", "result_report": {"report_path": str(path)}}
+            report.upsert_download_results([result], report_path=path)
+            clean = path.read_bytes()
+            header, row = clean.splitlines(keepends=True)
+            conflict = row.replace(b"original", b"conflict")
+            for rows in (row + conflict, conflict + row, row + row):
+                for update in (lambda: report.upsert_download_results([result], report_path=path),
+                               lambda: report.update_from_package(payload),
+                               lambda: report.update_from_package(payload, replay=True)):
+                    with self.subTest(rows=rows, update=update):
+                        path.write_bytes(header + rows)
+                        with self.assertRaisesRegex(ValueError, "Duplicate"):
+                            update()
+                        self.assertEqual(path.read_bytes(), header + rows)
+            path.write_bytes(clean)
+            report.update_from_package(payload, replay=True)
+            report.upsert_download_results([result], report_path=path)
+            with path.open(newline="", encoding="utf-8") as handle:
+                saved, = csv.DictReader(handle)
+            self.assertEqual((saved["video_url"], saved["tag_state"]), ("original", "written"))
+
+    def test_repeated_untagged_rows_survive_and_duplicate_input_is_rejected(self):
+        report = TaggingResultsReport()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.csv"
+            result = DownloadResult(success=True, errors=[], video_url="url")
+            for _ in range(2):
+                report.upsert_download_results([result, result], report_path=path)
+            before = path.read_bytes()
+            self.assertEqual(len(before.splitlines()), 3)
+            result.tagging_job_id = "same"
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                report.upsert_download_results([result, result], report_path=path)
+            self.assertEqual(path.read_bytes(), before)
+
     def test_batch_single_results_write_header_once_then_append_rows(self):
         timestamp = datetime.datetime(2026, 5, 16, 12, 0, 0)
         first_result = DownloadResult(
