@@ -4,8 +4,9 @@ import hashlib
 import json
 import os
 import stat
+from contextlib import contextmanager
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 
 from utility.atomic_json import write_json
 
@@ -99,7 +100,8 @@ def _install_if_absent(source: Path, destination: Path) -> None:
         source.unlink()
 
 
-def publish_edit(path: Path, staged: Path, original: os.stat_result, expected: str) -> None:
+@contextmanager
+def publish_edit(path: Path, staged: Path, original: os.stat_result, expected: str) -> Iterator[Path]:
     """Keep the displaced file recoverable until publication succeeds."""
     backup = staged.parent / path.name
     if os.name != "nt":
@@ -119,6 +121,12 @@ def publish_edit(path: Path, staged: Path, original: os.stat_result, expected: s
         except OSError as exc:
             raise OSError(f"Cannot restore {path}. Recover displaced media from {backup}") from exc
         raise
-    if media_digest(backup) != expected:
-        raise OSError(f"Original edited through an open handle. Recover media from {backup}")
+    # Installation alone does not establish that the edited file is intact.
+    # Never restore over a potentially unrelated file at the public path.
+    try:
+        yield backup
+        if media_digest(backup) != expected:
+            raise OSError("Original edited through an open handle")
+    except (OSError, ValueError) as exc:
+        raise OSError(f"{exc}. Recover displaced media from {backup}") from exc
     backup.unlink()

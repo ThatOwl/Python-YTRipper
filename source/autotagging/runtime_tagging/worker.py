@@ -485,12 +485,12 @@ class TaggingWorker:
             if not os.path.samestat(owned, staged.lstat()):
                 raise ValueError(f"Staged file changed: {staged}")
             staged.chmod(original.st_mode & 0o777)
-            publish_edit(path, staged, original, expected)
-            with path.open("rb") as published:
-                if (not os.path.samestat(owned, os.fstat(published.fileno()))
-                        or digest_handle(path, published) != digest):
-                    raise ValueError(f"Published media changed: {path}")
-                return result, digest, write_identity(payload, published)
+            with publish_edit(path, staged, original, expected):
+                with path.open("rb") as published:
+                    if (not os.path.samestat(owned, os.fstat(published.fileno()))
+                            or digest_handle(path, published) != digest):
+                        raise ValueError(f"Published media changed: {path}")
+                    return result, digest, write_identity(payload, published)
         finally:
             # Never recursively remove a recovery copy or a foreign file.
             try:

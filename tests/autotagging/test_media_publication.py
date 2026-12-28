@@ -126,3 +126,45 @@ class MediaPublication(unittest.TestCase):
         self.assertEqual(backup.read_bytes(), b"input")
         with self.assertRaises(ValueError):
             verified_digest(self.queue, self.path, "url")
+
+    def test_bad_install_keeps_original_and_allows_manual_restore_and_retry(self):
+        from autotagging.runtime_tagging import media_identity
+
+        install = media_identity._install_if_absent
+
+        def truncate(source, destination):
+            source.write_bytes(b"")
+            install(source, destination)
+
+        with patch.object(media_identity, "_install_if_absent", side_effect=truncate), \
+                patch("autotagging.runtime_tagging.worker.remember_download") as receipt:
+            with self.assertRaises((ValueError, OSError)) as failure:
+                self.worker._maybe_write_tags(self.payload)
+            receipt.assert_not_called()
+        backup, = self.root.glob(".ytripper-*/song.mp3")
+        self.assertIn(str(backup), str(failure.exception))
+        self.assertEqual(backup.read_bytes(), b"input")
+        self.assertEqual(self.path.read_bytes(), b"")
+        self.path.rename(self.root / "damaged.mp3")
+        self.path.write_bytes(backup.read_bytes())
+        _, state = self.worker._maybe_write_tags(self.payload)
+        self.assertEqual(state, "written")
+        self.assertEqual(backup.read_bytes(), b"input")
+
+    def test_replacement_after_install_survives_verification_failure(self):
+        from autotagging.runtime_tagging import media_identity
+
+        install = media_identity._install_if_absent
+
+        def replace(source, destination):
+            install(source, destination)
+            competing = self.root / "external"
+            competing.write_bytes(b"external")
+            competing.replace(destination)
+
+        with patch.object(media_identity, "_install_if_absent", side_effect=replace):
+            with self.assertRaises((ValueError, OSError)):
+                self.worker._maybe_write_tags(self.payload)
+        self.assertEqual(self.path.read_bytes(), b"external")
+        backup, = self.root.glob(".ytripper-*/song.mp3")
+        self.assertEqual(backup.read_bytes(), b"input")
