@@ -88,3 +88,37 @@ def matching_write(queue_dir: Path, path: Path, handle: BinaryIO, digest: str, p
     if isinstance(result, dict) and result.get("success") is True and isinstance(result.get("wrote_fields"), list):
         return result
     return None
+
+
+def _install_if_absent(source: Path, destination: Path) -> None:
+    # Windows rename refuses an occupied destination. POSIX rename overwrites it.
+    if os.name == "nt":
+        source.rename(destination)
+    else:
+        os.link(source, destination, follow_symlinks=False)
+        source.unlink()
+
+
+def publish_edit(path: Path, staged: Path, original: os.stat_result, expected: str) -> None:
+    """Keep the displaced file recoverable until publication succeeds."""
+    backup = staged.parent / path.name
+    if os.name != "nt":
+        # Fail before moving the original on volumes without hard links.
+        probe = staged.with_suffix(".link-test")
+        os.link(staged, probe)
+        probe.unlink()
+    path.rename(backup)
+    try:
+        # A non-participating writer may have won the race with rename.
+        if not os.path.samestat(original, backup.lstat()) or media_digest(backup) != expected:
+            raise ValueError(f"Media changed during publication: {path}")
+        _install_if_absent(staged, path)
+    except BaseException:
+        try:
+            _install_if_absent(backup, path)
+        except OSError as exc:
+            raise OSError(f"Cannot restore {path}. Recover displaced media from {backup}") from exc
+        raise
+    if media_digest(backup) != expected:
+        raise OSError(f"Original edited through an open handle. Recover media from {backup}")
+    backup.unlink()

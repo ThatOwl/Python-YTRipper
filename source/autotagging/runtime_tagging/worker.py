@@ -1,10 +1,13 @@
+import os
+import shutil
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
 from autotagging.runtime_tagging.media_identity import (
-    digest_handle, matching_write, remember_download, write_identity,
+    digest_handle, matching_write, publish_edit, remember_download, write_identity,
 )
 
 from utility.path_lock import package_lock, publication_lock
@@ -12,7 +15,7 @@ from utility.logger import get_logger
 
 from autotagging.core.candidate_resolver import CandidateResolver, TagCandidate
 from autotagging.core.musicbrainz_enricher import MusicBrainzEnricher
-from autotagging.core.tag_writer import TagWriter
+from autotagging.core.tag_writer import TagWriter, TagWriteResult
 from autotagging.core.title_normalizer import TitleNormalizer
 from autotagging.runtime_tagging.package_builder import TaggingQueueStore
 from autotagging.runtime_tagging.results_report import TaggingResultsReport
@@ -397,11 +400,11 @@ class TaggingWorker:
         candidate_obj = TagCandidate.from_dict(candidate)
         path = Path(payload["final_output_path"])
         queue_dir = self.queue_store.base_dir
-        # The same descriptor stays open through validation, Mutagen and the
-        # post-write digest. No replacement can redirect the write or its receipt.
-        with publication_lock(path), path.open("r+b") as handle:
-            current = digest_handle(path, handle)
-            prior = matching_write(queue_dir, path, handle, current, payload)
+        with publication_lock(path):
+            with path.open("r+b") as handle:
+                original = os.fstat(handle.fileno())
+                current = digest_handle(path, handle)
+                prior = matching_write(queue_dir, path, handle, current, payload)
             if prior:
                 payload["media_sha256"] = current
                 payload["write_result"] = prior
@@ -414,13 +417,12 @@ class TaggingWorker:
                     return payload, "review"
                 raise ValueError(f"Media changed since download. Refusing automatic tag write: {path}")
             else:
-                result = self.tag_writer.write_candidate(handle, candidate_obj)
+                result, digest, identity = self._stage_and_publish(path, original, payload, candidate_obj)
+                payload["write_result"] = result.to_dict()
                 if result.success:
-                    handle.flush()
-                    digest = digest_handle(path, handle)
                     receipt = {
-                        "identity": write_identity(payload, handle),
-                        "input_sha256": payload["media_sha256"],
+                        "identity": identity,
+                        "input_sha256": current,
                         "result": result.to_dict(),
                     }
                     payload["media_sha256"] = digest
@@ -428,7 +430,10 @@ class TaggingWorker:
                         remember_download(queue_dir, path, payload["source"]["url"], digest, receipt=receipt)
                     except OSError as exc:
                         logger.warning("Could not refresh download identity: %s", exc)
-                payload["write_result"] = result.to_dict()
+                        payload["write_result"].update(
+                            success=False, status="Published tags but could not save receipt. Manual review required.",
+                        )
+                        return payload, "review"
         if payload["write_result"]["success"]:
             completed_actions = list(payload.get("completed_actions", []))
             if "write_tags" not in completed_actions:
@@ -447,6 +452,56 @@ class TaggingWorker:
             reason=payload["write_result"]["status"],
         )
         return payload, "failed"
+
+    def _stage_and_publish(
+        self, path: Path, original: os.stat_result, payload: dict, candidate: TagCandidate,
+    ) -> tuple[TagWriteResult, str | None, dict | None]:
+        expected = payload["media_sha256"]
+        directory = Path(tempfile.mkdtemp(dir=path.parent, prefix=".ytripper-"))
+        staged = directory / ("edited" + path.suffix)
+        if staged.name.casefold() == path.name.casefold():
+            staged = directory / ("output" + path.suffix)
+        owned = None
+        try:
+            with staged.open("x+b") as edit:
+                owned = os.fstat(edit.fileno())
+                with path.open("rb") as source:
+                    shutil.copyfileobj(source, edit)
+                if digest_handle(staged, edit) != expected:
+                    raise ValueError(f"Media changed while copying: {path}")
+                result = self.tag_writer.write_candidate(edit, candidate)
+                if not result.success:
+                    return result, None, None
+                edit.flush()
+                os.fsync(edit.fileno())
+                digest = digest_handle(staged, edit)
+
+            # Close both files before renaming on Windows. The receipt must
+            # describe the staged bytes, never bytes supplied by another writer.
+            with path.open("r+b") as source:
+                if (not os.path.samestat(original, os.fstat(source.fileno()))
+                        or digest_handle(path, source) != expected):
+                    raise ValueError(f"Media changed during tagging: {path}")
+            if not os.path.samestat(owned, staged.lstat()):
+                raise ValueError(f"Staged file changed: {staged}")
+            staged.chmod(original.st_mode & 0o777)
+            publish_edit(path, staged, original, expected)
+            with path.open("rb") as published:
+                if (not os.path.samestat(owned, os.fstat(published.fileno()))
+                        or digest_handle(path, published) != digest):
+                    raise ValueError(f"Published media changed: {path}")
+                return result, digest, write_identity(payload, published)
+        finally:
+            # Never recursively remove a recovery copy or a foreign file.
+            try:
+                if owned is not None and os.path.samestat(owned, staged.lstat()):
+                    staged.unlink()
+            except FileNotFoundError:
+                pass
+            try:
+                directory.rmdir()
+            except OSError:
+                logger.warning("Check retained media files in %s", directory)
 
     def _apply_retention_policy(self) -> dict[str, list[Path]]:
         deleted = self.queue_store.apply_retention_policy(

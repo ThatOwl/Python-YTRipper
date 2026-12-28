@@ -530,3 +530,26 @@ The biggest missing functional areas are:
   - review persistence is real and useful for operator tracking
   - automatic “override and retry writes with the saved manual fields” is not finished yet
 - This is worth calling out clearly for DAU workflows so people do not assume override persistence already equals override application.
+
+### Automatic tagging and interrupted publication
+
+The worker edits a verified private copy beside the download. Allow space for
+another copy and write access to the directory and file. Publication changes
+the file identity and preserves basic permission bits. Ownership, custom ACLs
+and extended attributes may differ. POSIX filesystems must support hard links.
+On Windows an open file can prevent the rename.
+
+The queue lock coordinates application writers only. After checking the source
+again the worker moves it into a hidden `.ytripper-*` directory under its
+original name, checks the displaced recording and installs the edit only if the
+destination is still absent. The path can be missing briefly during this
+check. A competing creation wins. If restoration fails or the process stops,
+stop other writers and inspect that directory. Copy the original to a safe
+location before restoring it to an empty destination. Compare both recordings
+if a destination exists. The file called edited or output with the same media
+suffix is staging data when its name differs from the original name.
+
+Avoid concurrent edits. A writer holding the old file open can still lose
+writes after the last backup check and before or after unlink. There is no
+power-loss guarantee. A missing receipt after publication needs manual review.
+Check the actual tags and source before retrying.
