@@ -1,6 +1,10 @@
 # Independent QA handover for unresolved findings
 
-Python-YTRipper · 28 December 2026 · Latest recorded QA run on 26 December
+Python-YTRipper · 28 December 2026
+
+**Updated after independent candidate testing.** Start with [the candidate verdicts](QA_DEV_HANDOVER.md) and [tested revisions](QA_SMOKE.md). QA-43, QA-38 and QA-45–46 passed their original checks on separate fixes. Hold for QA-51 and residual QA-37. Track QA-52 separately. QA-44 is deferred. Check what has landed before retesting. The instructions below preserve the pre-fix baseline.
+
+## Earlier assignment
 
 **Keep the release on HOLD for QA-37 and QA-43.** Start by determining whether each still reproduces on the latest development target. Send the developer the two verdicts before spending time on the rest of the backlog.
 

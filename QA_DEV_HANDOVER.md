@@ -1,5 +1,33 @@
 # Developer handover
 
+## Independent candidate verdicts · 28 December 2026
+
+**Hold release and QA-37 integration.** Accept QA-43, QA-38 for duplicate IDs, and QA-45–46 on their own revisions. All five original reproductions passed on their respective fixes. Additional publication tests found two ways to lose data. QA-44 remains deferred to the owner. See [exact SHAs and retest commands](QA_SMOKE.md#independent-fix-candidates--28-december-2026) and [native Windows](QA_WINDOWS.md).
+
+| Priority | Status and next action |
+|---|---|
+| P0 · QA-51 · new | On `6de884b` the backup is deleted **before** the worker verifies the published bytes. Keep a recoverable original through verification. Never overwrite a competing file while recovering. |
+| High · QA-37 · partial | The original same-inode and rename cases pass. A writer retaining the old handle can still lose a saved edit after the last backup check. Provide recovery or get an explicit decision about this documented exposure. The preset exception QA-39 does not cover media. |
+| Medium · QA-52 · pre-existing | A changed URL or output path with the same single job ID is overwritten on the first worker update. Protect this path as well as retry. Keep normal worker-first creation working. |
+
+### QA-51 · failed publication can leave no intact recording
+
+Run [test_stage_truncated_before_install](tests/qa_candidate_media.py#L170) against `6de884b`. The test deliberately truncates the private edit after its digest was computed, immediately before the real install. Linux lost a 25,220-byte original and NTFS lost 24,809 bytes. Only a zero-byte Song.mp3 remained. Both the package and report correctly indicated failure. No original was left for manual restoration.
+
+The candidate removes the backup in `source/autotagging/runtime_tagging/media_identity.py:124`. The final identity and byte check is later in `worker.py:489–493`. Keep the backup until that check succeeds. On failure preserve a byte-identical original at the destination or a reported recovery path, refuse a success receipt and retain a way to retry. This was controlled damage to staging, with no evidence of spontaneous truncation.
+
+### QA-37 · documented open-handle exposure reproduced
+
+[Two timed writes](tests/qa_candidate_media.py#L185) use a second descriptor held across rename. An external editor saves a decodable MP3 titled “External edit”, flushes, syncs and reads it back. Before the final backup digest the worker fails safely and retains the edited backup. Immediately after that digest returns, the same write disappears when the backup is unlinked and the handle closes. The package ends in done and the CSV says written. Native Windows requires a delete-sharing handle for this reproduction. A normal open reader safely blocked publication.
+
+The tested timings are deterministic and give no incident rate. Closing the check-to-unlink interval alone cannot protect writes to an old descriptor after unlink. Consider retaining the displaced original for a defined recovery period. Document any residual guarantee and have the owner decide before sign-off.
+
+### QA-52 · first report write trusts a reused ID
+
+[Change only the URL or only the path](tests/qa_candidate_media.py#L225) in the sole seeded row before allowing the worker to process its queued package. On the base and `3cae087`, the worker silently replaces the changed row and the job shows done. The audio is correctly tagged. No spontaneous ID collision was observed. The fixture models an externally edited report.
+
+In `results_report.py`, identity checks in `update_from_package` run only for replay. If an existing nonempty ID now identifies another URL or destination, preserve the CSV bytes and surface a report-only failure. After repair, retry should update one row without retagging. Keep duplicate-ID rejection and legitimate inserts intact.
+
 ## Inspect URL · additional browser QA · 2026-12-26
 
 **Keep Inspect URL open for QA-48 through QA-50.** Tested `3e7e328f34acd7120614386f9fe151c9fcc5240c` with application code from `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Both live links produced metadata on Linux and Windows. A successful inspection can leave the visible screen unchanged. The reporter's exact URL and viewport were unavailable, so these reproductions establish plausible causes for the symptom. See [measurements and commands](QA_SMOKE.md) and [Windows results](QA_WINDOWS.md).

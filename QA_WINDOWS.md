@@ -1,5 +1,27 @@
 # Windows startup and permissions audit
 
+## Native candidate verification · 28 December 2026
+
+Native Windows 11 build 26200, Windows PowerShell through WSL, CPython 3.14.11, FFmpeg and FFprobe 9.1, FastAPI 0.169.1, pytubefix 11.5.0, Mutagen 1.48.1 and httpx 0.29.0. Used separate NTFS archives exported from each [tested revision](QA_SMOKE.md#independent-fix-candidates--28-december-2026), a temporary venv and isolated HOME, USERPROFILE, TEMP and TMP. This run used the existing administrator token. It establishes file sharing behavior. Fresh installation and standard-user ACLs remain unverified. Targeted tests only.
+
+| Target | Independent native evidence |
+|---|---|
+| QA-43 · 93ab8c1 | Both destination tests and both original numeric CLI checks passed. All 30 full save/reload pairs, unsafe destination checks and 36 legacy API combinations passed. |
+| QA-37 · 6de884b | All five developer publication cases passed. In-place copy, concurrent duplicates, rename, interrupted write with and without a receipt and repeated M4A passed. Four additional recovery checks passed, including a real stopped child process. |
+| QA-38 · 3cae087 | All three report cases, threaded and process merges, conflict repair and retry passed. Used an injected first report-write denial to exercise replay independently of POSIX permission bits. First-update URL-only and path-only changes were both overwritten (QA-52). |
+| QA-45–46 · 39332c0 | Both argument tests and the generated MP3 / prompt workflow passed. Native drive syntax, spaces, apostrophe, Unicode, both bad quote types, retained settings, Help and Exit worked. |
+
+**Open-handle distinction.** An ordinary Python reader prevented rename with WinError 32. The worker failed cleanly, left the original bytes intact and retried successfully after close. A native CreateFileW editor with read, write and delete sharing allowed rename. The worker retained the external edit when saved before the last backup digest. Immediately after that digest the flushed edit vanished on close, with package done and CSV written. The forced stage truncation also left a zero-byte public file and no original (QA-51). See [the reproduction tests](tests/qa_candidate_media.py).
+
+Run the following from the isolated QA-37 copy with its venv active and the QA module copied in as described in the smoke log.
+
+```powershell
+$env:PYTHONUTF8 = '1'
+python -m unittest tests.autotagging.test_media_publication -v
+python -m unittest tests.qa_candidate_media.Publication -v
+python -m unittest tests.qa_candidate_media.PublicationBoundaries -v
+```
+
 ## Inspect URL · native Windows · 2026-12-26
 
 Tested `3e7e328` with the [new Chromium probes](tests/qa_web_inspection.py) on an isolated NTFS copy. Native Windows 11 build 26200, CPython 3.14.11, reduced PowerShell token with `IsUserAnAdmin()=0`, FastAPI 0.168.5, pytubefix 11.5.0, httpx 0.29.0, Playwright 1.66.1 and Chromium 161.0.8219.4. No fresh standard-account or physical phone checks.
