@@ -178,19 +178,23 @@ def publish_preferences(path: Path, values: dict, revision: str) -> str:
     return saved_revision
 
 
-def write_preferences(prefs: Dict, path: Path | None = None) -> bool:
+def write_preferences(prefs: Dict, path: Path | None = None, *, raise_on_error: bool = False) -> bool:
     """CLI and legacy web writes coordinate with named, revision-checked saves."""
     target = PATH_TO_DEFAULT_PREFERENCES if path is None else path
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         with publication_lock(target):
             previous = read_document(target)
-            if previous.status == "invalid" or not isinstance(prefs, dict):
-                return False
+            if previous.status == "invalid":
+                raise ValueError("The existing preset is not a valid JSON settings file.")
+            if not isinstance(prefs, dict):
+                raise ValueError("Expected a settings dictionary.")
             values = {**previous.values, **prefs}
             if "current_preset" in previous.values:
                 values["current_preset"] = previous.values["current_preset"]
             publish_preferences(target, values, previous.revision)
         return True
     except Exception:
+        if raise_on_error:
+            raise
         return False
