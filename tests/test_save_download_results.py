@@ -16,6 +16,49 @@ from utility.utils import DownloadResult
 
 
 class TestSaveDownloadResults(unittest.TestCase):
+    def test_unrelated_untagged_row_survives_until_seed_is_restored(self):
+        report = TaggingResultsReport()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results.csv"
+            media = Path(tmp) / "Song.mp3"
+            result = DownloadResult(success=True, errors=[], video_url="original", output_path=media)
+            payload = {"job_id": "job", "source": {"url": "original"}, "state": "written",
+                       "final_output_path": str(media), "result_report": {"report_path": str(path)}}
+            report.upsert_download_results([result], report_path=path)
+            matching = path.read_bytes()
+            conflict = matching.replace(b"original", b"unrelated")
+            for replay in (False, True):
+                with self.subTest(replay=replay):
+                    path.write_bytes(conflict)
+                    with self.assertRaises(ValueError) as failure:
+                        report.update_from_package(payload, replay=replay)
+                    self.assertIn(str(path), str(failure.exception))
+                    self.assertIn(str(media), str(failure.exception))
+                    self.assertEqual(path.read_bytes(), conflict)
+
+            path.write_bytes(matching)
+            with self.assertRaises(ValueError):
+                report.update_from_package(payload, replay=True)
+            self.assertEqual(path.read_bytes(), matching)
+            report.update_from_package(payload)
+            report.update_from_package(payload, replay=True)
+            with path.open(newline="", encoding="utf-8") as handle:
+                row, = csv.DictReader(handle)
+            self.assertEqual((row["job_id"], row["video_url"], row["tag_state"]),
+                             ("job", "original", "written"))
+
+    def test_downloader_preserves_untagged_row_from_another_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = TaggingResultsReport()
+            path = Path(tmp) / "results.csv"
+            result = DownloadResult(success=True, errors=[], video_url="first", output_path=Path("song.mp3"))
+            report.upsert_download_results([result], report_path=path)
+            before = path.read_bytes()
+            result.video_url = "second"
+            with self.assertRaises(ValueError):
+                report.upsert_download_results([result], report_path=path)
+            self.assertEqual(path.read_bytes(), before)
+
     def test_single_job_identity_is_checked_in_both_write_orders(self):
         report = TaggingResultsReport()
         with tempfile.TemporaryDirectory() as tmp:
