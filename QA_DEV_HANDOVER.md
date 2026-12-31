@@ -1,11 +1,28 @@
 # Developer handover
 
+## CLI regression and WEB-01 decision · 2026-12-25
+
+**Decision recorded by request of the project owner.** QA-39 is an **accepted limitation** and no longer blocks WEB-01. An external program that bypasses the lock can still lose an edit made after the last revision check and before replacement. Keep the [user warning](README_WebUI.md#api-routes) and deterministic probe. Only this precise interval is accepted. Earlier changes during staging and conflicting writes from participating clients must still be protected. QA-40 through QA-42 passed on Linux and [native Windows](QA_WINDOWS.md). The Windows run used a reduced token with high integrity. A fresh standard user profile remains unverified.
+
+**Hold the broader release for QA-43 and QA-37.** The CLI can overwrite an unintended preset, and an in-place media replacement can still receive stale tags. The QA-39 decision does not extend to either. Linux tests used `846af2c` with application code from `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. All four CLI issues reproduced on native Windows at `f962261` and on Linux before WEB-01 at `8cfc60a`. [Full test results](QA_SMOKE.md).
+
+Run `python -m unittest tests.qa_cli_surface -v` on `qa/cli-regression` with FFmpeg, FFprobe, pytubefix and loopback access. The [subprocess cases](tests/qa_cli_surface.py) supply disposable copies and local streams. **Avoid manual CLI saves to slots 0 and 1 in working configurations.**
+
+| Priority | Finding and reproduction | Acceptance for Dev |
+|---|---|---|
+| QA-43 · High | [Numeric destinations](tests/qa_cli_surface.py#L91). On successful info commands `-sc 0` writes nothing, `-sc 1` overwrites the default, and `-lp 2 -sc 1` overwrites slot 2. All exit 0. [Resolution](source/application/session_config_service.py#L217) tests boolean aliases before digits. | Honor the advertised custom slots 0–9. Change only the selected destination, preserve existing valid identity and unrelated keys, and leave the loaded source and default byte-identical where distinct. Check explicit true and false separately. |
+| QA-44 · Medium | [Failed Save](tests/qa_cli_surface.py#L128). `-sc bad`, an unwritable destination represented by a directory, or malformed JSON logs a save error while `--info` succeeds and the process exits 0. The malformed file survives. [Save](source/cli/cli_command.py#L363) does not propagate failure. | Return nonzero when an explicitly requested save fails, even if the primary operation succeeds. Exercise both single and batch exit handling. Keep the successful operation and the failed save distinguishable. |
+| QA-45 · Medium | [Apostrophe in argv](tests/qa_cli_surface.py#L141). Passing `O'Brien Music` as one output argument produces an argparse error and exit 2. The [entry point](source/yt_ripper.py#L44) re-quotes argv before [non-POSIX splitting](source/cli/interactive_prompt.py#L64). | Preserve literal argument boundaries in command mode. Download and decode at the requested path. Retain interactive support for quoted paths and Windows backslashes. |
+| QA-46 · Medium | [Interactive quoting](tests/qa_cli_surface.py#L147). In loop mode enter `"unfinished`, then `--help` and `exit`. A `ValueError` traceback ends the session before Help. [Parsing](source/cli/cli_command.py#L298) handles argparse exits only. | Report the invalid line and return to the prompt with session options intact. Help and Exit should still work. |
+
+QA-44 uses the QA expectation that automation can detect failure of an explicit save. The CLI currently has no separate save status contract. The previous sections retain their original assessments for traceability.
+
 ## Independent QA · WEB-01 retest · 2026-12-25
 
-**Accept QA-40, QA-41 and QA-42 on Linux. Hold unconditional WEB-01 sign-off.** Tested `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. The [smoke log](QA_SMOKE.md) records all seven suites and four additional checks on `qa/web-01-retest`. No new failures surfaced.
+**Accept QA-40, QA-41 and QA-42 on Linux.** Tested `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. The [smoke log](QA_SMOKE.md) records all seven suites and four additional checks on `qa/web-01-retest`. No new failures surfaced.
 
-1. **QA-39 · P0 · still open.** Run `python -m unittest tests.qa_web_acceptance.WebAcceptance.test_noncooperating_editor_before_publication -v`. The probe forces a real external replacement after [the last revision check](source/utility/preferences.py#L176) and before [the staged rename](source/utility/atomic_json.py). PUT returned 200 and discarded the other writer's bytes. Acceptance requires 409 and the exact external bytes. An earlier edit during staging was protected, as were competing tabs and processes using the preset service. Keep the failing assertion visible. Either preserve a recoverable displaced version through publication or obtain explicit acceptance of the [documented limit](README_WebUI.md#api-routes) for writers outside the lock.
-2. **Native Windows · blocked on a Windows host.** Run `python -m unittest tests.qa_web_acceptance -v` and `python -m unittest tests.qa_web_presets -v` separately. Check one winner plus one conflict in `test_competing_processes`, unchanged files on read-only and open-handle failures, and successful retry with the same revision after restoring access or closing the reader. Record any skips. Linux permission checks and injected replacement failures passed.
+1. **QA-39 · accepted limitation.** Run `python -m unittest tests.qa_web_acceptance.WebAcceptance.test_noncooperating_editor_before_publication -v`. The probe forces a real external replacement after [the last revision check](source/utility/preferences.py#L176) and before [the staged rename](source/utility/atomic_json.py). PUT returned 200 and discarded the other writer's bytes. The original assertion for 409 and intact external bytes remains visible as a diagnostic. An earlier edit during staging was protected, as were competing tabs and processes using the preset service.
+2. **Native Windows · retested.** [The Windows run](QA_WINDOWS.md) passed 10/10 contention trials, read-only and open-handle preservation, and replacement retry. Both link tests passed separately with the original host token.
 
 | ID | Independent disposition |
 |---|---|

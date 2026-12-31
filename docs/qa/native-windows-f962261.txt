@@ -1,0 +1,526 @@
+Native Windows test output · f96226129671096ce3699cfeb661a22f491f5cc1 · 2026-12-25
+See QA_WINDOWS.md for setup, failure interpretation and scope.
+Local paths and account identifiers are redacted. Repeated dependency warnings,
+PowerShell blank-line markers and trailing whitespace have been removed.
+The symlink rerun alone used the original administrator token.
+
+=== environment ===
+nt Windows-11-10.0.26200-SP0 <QA>\venv\Scripts\python.exe 3.14.11 (tags/v3.14.11:28de0e3, Dec  8 2026, 12:52:58) [MSC v.1944 64 bit (AMD64)] 0
+
+=== info ===
+
+BUILTIN\Administrators                                        Alias            S-1-5-32-544 Group used for deny only
+Mandatory Label\High Mandatory Level                          Label            S-1-16-12288
+
+=== tools ===
+ffmpeg version 9.1-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+ffprobe version 9.1-full_build-www.gyan.dev Copyright (c) 2007-2026 the FFmpeg developers
+
+=== versions ===
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.5
+aiosignal==1.4.0
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+argcomplete==3.9.3
+attrs==26.1.0
+build==1.6.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+colorama==0.4.6
+fastapi==0.168.5
+ffmpeg-python==0.2.0
+frozenlist==1.8.0
+future==1.0.0
+greenlet==3.5.6
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.29.0
+idna==3.22
+multidict==7.3.0
+musicbrainzngs==0.7.1
+mutagen==1.48.1
+nodejs-wheel-binaries==24.19.0
+opentelemetry-api==1.46.2
+packaging==26.4
+pip-tools==7.7.0
+playwright==1.66.1
+prompt_toolkit==3.0.53
+propcache==0.5.4
+pydantic==2.14.4
+pydantic_core==2.50.5
+pyproject_hooks==1.3.3
+pytube==17.0.0
+pytubefix==11.5.0
+requests==2.34.2
+setuptools==84.2.1
+starlette==1.11.2
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+urllib3==2.8.1
+uvicorn==0.58.0
+wcwidth==0.9.6
+wheel==0.48.0
+yarl==1.25.1
+
+=== readonly (process exit 0) ===
+
+test_read_only_file_and_folder_preserve_original_then_retry (tests.qa_web_acceptance.WebAcceptance.test_read_only_file_and_folder_preserve_original_then_retry) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.093s
+
+OK
+
+=== handle (process exit 0) ===
+
+test_windows_open_handle_blocks_replacement_then_retry (tests.qa_web_acceptance.WebAcceptance.test_windows_open_handle_blocks_replacement_then_retry) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.101s
+
+OK
+
+=== responses (process exit 0) ===
+
+test_read_only_file_and_folder_preserve_original_then_retry (tests.qa_web_acceptance.WebAcceptance.test_read_only_file_and_folder_preserve_original_then_retry) ... ok
+test_windows_open_handle_blocks_replacement_then_retry (tests.qa_web_acceptance.WebAcceptance.test_windows_open_handle_blocks_replacement_then_retry) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.140s
+
+OK
+tests.qa_web_acceptance.WebAcceptance.test_read_only_file_and_folder_preserve_original_then_retry 403 Preset is not writable: <QA>\scratch\tmpuq90jest\0.json
+tests.qa_web_acceptance.WebAcceptance.test_read_only_file_and_folder_preserve_original_then_retry 200 saved
+tests.qa_web_acceptance.WebAcceptance.test_windows_open_handle_blocks_replacement_then_retry 403 [WinError 5] Access is denied: '<QA>\\scratch\\tmpzyymy8i2\\tmp1imkiksm' -> '<QA>\\scratch\\tmpzyymy8i2\\0.json'
+tests.qa_web_acceptance.WebAcceptance.test_windows_open_handle_blocks_replacement_then_retry 200 saved
+
+=== contention1 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.270s
+
+OK
+
+=== contention2 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.214s
+
+OK
+
+=== contention3 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.279s
+
+OK
+
+=== contention4 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.274s
+
+OK
+
+=== contention5 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.303s
+
+OK
+
+=== contention6 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.298s
+
+OK
+
+=== contention7 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.283s
+
+OK
+
+=== contention8 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.221s
+
+OK
+
+=== contention9 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.268s
+
+OK
+
+=== contention10 (process exit 0) ===
+
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.254s
+
+OK
+
+=== preset_service (process exit 0) ===
+test_cli_and_legacy_storage_failure_preserves_document (tests.test_preset_service.PresetStorage.test_cli_and_legacy_storage_failure_preserves_document) ... ok
+test_invalid_nonempty_default_is_preserved (tests.test_preset_service.PresetStorage.test_invalid_nonempty_default_is_preserved) ... ok
+test_missing_target_conflicts_if_created_before_save (tests.test_preset_service.PresetStorage.test_missing_target_conflicts_if_created_before_save) ... ok
+test_normalization_warns_without_touching_source (tests.test_preset_service.PresetStorage.test_normalization_warns_without_touching_source) ... ok
+test_slot_identity_survives_save_as_or_is_repaired_from_catalog (tests.test_preset_service.PresetStorage.test_slot_identity_survives_save_as_or_is_repaired_from_catalog) ... ok
+test_startup_rechecks_missing_default_under_lock (tests.test_preset_service.PresetStorage.test_startup_rechecks_missing_default_under_lock) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.098s
+
+OK
+
+=== web_presets (process exit 0) ===
+
+test_catalog_round_trip_and_identity (tests.qa_web_presets.PresetRequests.test_catalog_round_trip_and_identity) ... ok
+test_competing_writes_and_external_edits (tests.qa_web_presets.PresetRequests.test_competing_writes_and_external_edits) ... ok
+WARNING - Cannot publish preset default: cannot replace
+test_delayed_save_failure_keeps_edits_and_original_revision (tests.qa_web_presets.PresetRequests.test_delayed_save_failure_keeps_edits_and_original_revision) ... ok
+test_delayed_save_normalizes_despite_directory_edit (tests.qa_web_presets.PresetRequests.test_delayed_save_normalizes_despite_directory_edit) ... ok
+test_delayed_save_normalizes_untouched_choices (tests.qa_web_presets.PresetRequests.test_delayed_save_normalizes_untouched_choices) ... ok
+test_delayed_save_preserves_playlist_choices_and_advances_revision (tests.qa_web_presets.PresetRequests.test_delayed_save_preserves_playlist_choices_and_advances_revision) ... ok
+test_delayed_save_respects_autotag_edit_alone (tests.qa_web_presets.PresetRequests.test_delayed_save_respects_autotag_edit_alone) ... ok
+test_edit_while_staging_and_legacy_writers (tests.qa_web_presets.PresetRequests.test_edit_while_staging_and_legacy_writers) ... ok
+WARNING - Cannot publish preset default: disk full
+WARNING - Cannot publish preset default: cannot replace
+test_failures_preserve_bytes_draft_and_session_then_retry (tests.qa_web_presets.PresetRequests.test_failures_preserve_bytes_draft_and_session_then_retry) ... ok
+test_format_damage_is_distinct_from_conflicting_output_choices (tests.qa_web_presets.PresetRequests.test_format_damage_is_distinct_from_conflicting_output_choices) ... ok
+test_initial_session_difference_and_damaged_target_need_confirmation (tests.qa_web_presets.PresetRequests.test_initial_session_difference_and_damaged_target_need_confirmation) ... ok
+test_invalid_content_needs_explicit_confirmation (tests.qa_web_presets.PresetRequests.test_invalid_content_needs_explicit_confirmation) ... ok
+test_named_preset_rejects_symlink_while_legacy_load_can_read_it (tests.qa_web_presets.PresetRequests.test_named_preset_rejects_symlink_while_legacy_load_can_read_it) ... skipped "Cannot create symbolic links here: [WinError 1314] A required privilege is not held by the client: '<QA>\\\\scratch\\\\tmpgpzf_21f\\\\audio.json' -> '<QA>\\\\scratch\\\\tmpgpzf_21f\\\\2.json'"
+test_only_named_writable_targets_and_complete_drafts (tests.qa_web_presets.PresetRequests.test_only_named_writable_targets_and_complete_drafts) ... ok
+test_tabs_conflict_save_as_and_external_edit (tests.qa_web_presets.PresetRequests.test_tabs_conflict_save_as_and_external_edit) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 10.181s
+
+OK (skipped=1)
+
+=== web_acceptance (process exit 1) ===
+
+test_cli_symlink_reads_and_refuses_write (tests.qa_web_acceptance.WebAcceptance.test_cli_symlink_reads_and_refuses_write) ... skipped "Cannot create symbolic links here: [WinError 1314] A required privilege is not held by the client: '<QA>\\\\scratch\\\\tmpjd1tbdp9\\\\audio.json' -> '<QA>\\\\scratch\\\\tmpjd1tbdp9\\\\2.json'"
+test_competing_processes (tests.qa_web_acceptance.WebAcceptance.test_competing_processes) ...
+
+ok
+test_external_edit_while_staging_preserves_browser_draft (tests.qa_web_acceptance.WebAcceptance.test_external_edit_while_staging_preserves_browser_draft) ... ok
+test_identity_round_trip_in_both_custom_slots (tests.qa_web_acceptance.WebAcceptance.test_identity_round_trip_in_both_custom_slots) ... ok
+test_immutable_source_and_damaged_save_as_can_be_cancelled (tests.qa_web_acceptance.WebAcceptance.test_immutable_source_and_damaged_save_as_can_be_cancelled) ... ok
+test_invalid_format_cannot_be_silently_overwritten_from_browser (tests.qa_web_acceptance.WebAcceptance.test_invalid_format_cannot_be_silently_overwritten_from_browser) ... ok
+test_later_save_results_edit_survives_normalization (tests.qa_web_acceptance.WebAcceptance.test_later_save_results_edit_survives_normalization) ... ok
+test_noncooperating_editor_before_publication (tests.qa_web_acceptance.WebAcceptance.test_noncooperating_editor_before_publication) ... FAIL
+test_read_only_file_and_folder_preserve_original_then_retry (tests.qa_web_acceptance.WebAcceptance.test_read_only_file_and_folder_preserve_original_then_retry) ... ok
+test_real_tabs_conflict_start_and_save_copy (tests.qa_web_acceptance.WebAcceptance.test_real_tabs_conflict_start_and_save_copy) ... ok
+test_repair_invalid_slot_identity (tests.qa_web_acceptance.WebAcceptance.test_repair_invalid_slot_identity) ... ok
+test_start_while_save_pending_and_after_reply (tests.qa_web_acceptance.WebAcceptance.test_start_while_save_pending_and_after_reply) ... ok
+test_unsupported_format_cancel_then_confirm_and_reload (tests.qa_web_acceptance.WebAcceptance.test_unsupported_format_cancel_then_confirm_and_reload) ... ok
+test_unsupported_format_needs_warning_and_confirmation (tests.qa_web_acceptance.WebAcceptance.test_unsupported_format_needs_warning_and_confirmation) ... ok
+test_windows_open_handle_blocks_replacement_then_retry (tests.qa_web_acceptance.WebAcceptance.test_windows_open_handle_blocks_replacement_then_retry) ... ok
+
+======================================================================
+FAIL: test_noncooperating_editor_before_publication (tests.qa_web_acceptance.WebAcceptance.test_noncooperating_editor_before_publication)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_web_acceptance.py", line 228, in test_noncooperating_editor_before_publication
+    self.assertEqual((response.status_code, path.read_bytes()), (409, external))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (200, b'{\r\n  "current_preset": "slot_zer[616 chars]r\n') != (409, b'{"current_preset":"slot_zero","not[16 chars]t"}')
+
+First differing element 0:
+200
+409
+
+Diff is 791 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 15 tests in 21.191s
+
+FAILED (failures=1, skipped=1)
+
+=== symlinks (process exit 0) ===
+
+test_cli_symlink_reads_and_refuses_write (tests.qa_web_acceptance.WebAcceptance.test_cli_symlink_reads_and_refuses_write) ... ok
+WARNING - Cannot publish preset 2: A preset must be a regular file
+test_named_preset_rejects_symlink_while_legacy_load_can_read_it (tests.qa_web_presets.PresetRequests.test_named_preset_rejects_symlink_while_legacy_load_can_read_it) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.114s
+
+OK
+
+=== main_io (process exit 0) ===
+test_command_mode_invalid_non_youtube_url (tests.main_io_test.TestYouTubeDownloaderCLI.test_command_mode_invalid_non_youtube_url)
+Providing one URL argument should still exercise CommandCLI without hanging on network IO. ... ok
+test_help_flag (tests.main_io_test.TestYouTubeDownloaderCLI.test_help_flag)
+--help should print help text and exit. ... ok
+test_invalid_argument_flag (tests.main_io_test.TestYouTubeDownloaderCLI.test_invalid_argument_flag)
+Invalid flag should trigger argparse error or failure. ... ok
+test_loop_mode_with_exit (tests.main_io_test.TestYouTubeDownloaderCLI.test_loop_mode_with_exit)
+Loop mode should accept commands until 'exit' is entered. ... ok
+test_no_arguments_interactive_mode (tests.main_io_test.TestYouTubeDownloaderCLI.test_no_arguments_interactive_mode)
+No args should start the InteractiveCLI. ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 3.287s
+
+OK
+
+=== cli_surface (process exit 1) ===
+test_apostrophe_in_output_path (tests.qa_cli_surface.CliSurface.test_apostrophe_in_output_path) ... FAIL
+test_bad_quote_does_not_end_interactive_session (tests.qa_cli_surface.CliSurface.test_bad_quote_does_not_end_interactive_session) ... FAIL
+test_csv_batch_prepare_and_decode (tests.qa_cli_surface.CliSurface.test_csv_batch_prepare_and_decode) ... ok
+test_explicit_boolean_save_and_reload (tests.qa_cli_surface.CliSurface.test_explicit_boolean_save_and_reload) ... ok
+test_failed_or_invalid_save_exits_nonzero (tests.qa_cli_surface.CliSurface.test_failed_or_invalid_save_exits_nonzero) ...
+  test_failed_or_invalid_save_exits_nonzero (tests.qa_cli_surface.CliSurface.test_failed_or_invalid_save_exits_nonzero) (target='bad') ... FAIL
+  test_failed_or_invalid_save_exits_nonzero (tests.qa_cli_surface.CliSurface.test_failed_or_invalid_save_exits_nonzero) (target='4') ... FAIL
+  test_failed_or_invalid_save_exits_nonzero (tests.qa_cli_surface.CliSurface.test_failed_or_invalid_save_exits_nonzero) (target='3') ... FAIL
+test_invalid_inputs (tests.qa_cli_surface.CliSurface.test_invalid_inputs) ... ok
+test_loaded_custom_save_one_preserves_source (tests.qa_cli_surface.CliSurface.test_loaded_custom_save_one_preserves_source) ... FAIL
+test_numeric_save_destination (tests.qa_cli_surface.CliSurface.test_numeric_save_destination) ...
+  test_numeric_save_destination (tests.qa_cli_surface.CliSurface.test_numeric_save_destination) (slot='0') ... FAIL
+  test_numeric_save_destination (tests.qa_cli_surface.CliSurface.test_numeric_save_destination) (slot='1') ... FAIL
+test_split_video_and_audio (tests.qa_cli_surface.CliSurface.test_split_video_and_audio) ... ok
+
+======================================================================
+FAIL: test_apostrophe_in_output_path (tests.qa_cli_surface.CliSurface.test_apostrophe_in_output_path)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_cli_surface.py", line 144, in test_apostrophe_in_output_path
+    self.assertEqual(result.returncode, 0, result.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0 : usage: yt_ripper.py [-f FILE] [-h] [-i] [-lp LOAD_PRESET] [-a AUDIO_ONLY]
+                    [-a3 AUDIO_MP3] [-q PREFERRED_QUALITY]
+                    [-r PREFERRED_RESOLUTION] [-au PREFERRED_ABR]
+                    [-hf HIGH_FPS] [-o DOWNLOAD_DIRECTORY] [-nd NO_DIR_DATE]
+                    [-sc SAVE_CONFIG] [-sp SHOW_PRESET] [-at AUTOTAG]
+                    [--prepare-tagging PREPARE_TAGGING] [-sr SAVE_RESULTS]
+                    [-vl VISIBLE_LOGLEVEL]
+                    [url]
+yt_ripper.py: error: unrecognized arguments:  Brien Music
+ERROR - Invalid command or arguments.
+
+======================================================================
+FAIL: test_bad_quote_does_not_end_interactive_session (tests.qa_cli_surface.CliSurface.test_bad_quote_does_not_end_interactive_session)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_cli_surface.py", line 149, in test_bad_quote_does_not_end_interactive_session
+    self.assertNotIn("Traceback", result.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Traceback' unexpectedly found in 'INFO - Interactive prompt is using basic input fallback. Install prompt_toolkit and run in a TTY for history search and completions.\nyt-ripper> Traceback (most recent call last):\n  File "<QA>\\WEB 01\\tests\\qa_cli_surface.py", line 204, in <module>\n    fixture_cli()\n    ~~~~~~~~~~~^^\n  File "<QA>\\WEB 01\\tests\\qa_cli_surface.py", line 52, in fixture_cli\n    runpy.run_path("source/yt_ripper.py", run_name="__main__")\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "<frozen runpy>", line 294, in run_path\n  File "<frozen runpy>", line 98, in _run_module_code\n  File "<frozen runpy>", line 88, in _run_code\n  File "source/yt_ripper.py", line 49, in <module>\n    sys.exit(main())\n             ~~~~^^\n  File "source/yt_ripper.py", line 42, in main\n    cli.run(command)\n    ~~~~~~~^^^^^^^^^\n  File "<QA>\\scratch\\tmp4pys2fmy\\source\\cli\\cli_command.py", line 627, in run\n    args = self._parse_args(command)\n  File "<QA>\\scratch\\tmp4pys2fmy\\source\\cli\\cli_command.py", line 301, in _parse_args\n    return self.parser.parse_args(self._split_command(command))\n                                  ~~~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File "<QA>\\scratch\\tmp4pys2fmy\\source\\cli\\cli_command.py", line 296, in _split_command\n    return split_prompt_command(command)\n  File "<QA>\\scratch\\tmp4pys2fmy\\source\\cli\\interactive_prompt.py", line 72, in split_prompt_command\n    tokens = shlex.split(command, posix=False)\n  File "<Python>\\Lib\\shlex.py", line 312, in split\n    return list(lex)\n  File "<Python>\\Lib\\shlex.py", line 299, in __next__\n    token = self.get_token()\n  File "<Python>\\Lib\\shlex.py", line 107, in get_token\n    raw = self.read_token()\n  File "<Python>\\Lib\\shlex.py", line 189, in read_token\n    raise ValueError("No closing quotation")\nValueError: No closing quotation\n'
+
+======================================================================
+FAIL: test_failed_or_invalid_save_exits_nonzero (tests.qa_cli_surface.CliSurface.test_failed_or_invalid_save_exits_nonzero) (target='bad')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_cli_surface.py", line 139, in test_failed_or_invalid_save_exits_nonzero
+    self.assertNotEqual(result.returncode, 0, result.stdout)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0 : ERROR - Unknown save-config value. Use true/false or a custom preset id 0-9.
+INFO - Download directory: <QA>\scratch\tmprb2gg5ve\Música 東京
+Fetching video/playlist info...
+Video title: Alpha
+Video length: 2 seconds
+Video views: 1
+Video author: Fixture
+Video description: QA...
+Thumbnail:
+Available streams:
+  Video:
+- 144p, video/mp4, 30fps
+Best video: <Stream: itag="160" mime_type="video/mp4" res="144p" fps="30fps" vcodec="avc1.4d400c" progressive="False" sabr="False" type="video">
+  Audio:
+- audio/mp4, 128kbps
+Best audio: <Stream: itag="140" mime_type="audio/mp4" abr="128kbps" acodec="mp4a.40.2" progressive="False" sabr="False" type="audio">
+
+======================================================================
+FAIL: test_failed_or_invalid_save_exits_nonzero (tests.qa_cli_surface.CliSurface.test_failed_or_invalid_save_exits_nonzero) (target='4')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_cli_surface.py", line 139, in test_failed_or_invalid_save_exits_nonzero
+    self.assertNotEqual(result.returncode, 0, result.stdout)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0 : ERROR - Failed to save config to <QA>\scratch\tmprb2gg5ve\config\presets\custom\4__custom_preset.json
+Failed to save config to <QA>\scratch\tmprb2gg5ve\config\presets\custom\4__custom_preset.json
+INFO - Download directory: <QA>\scratch\tmprb2gg5ve\Música 東京
+Fetching video/playlist info...
+Video title: Alpha
+Video length: 2 seconds
+Video views: 1
+Video author: Fixture
+Video description: QA...
+Thumbnail:
+Available streams:
+  Video:
+- 144p, video/mp4, 30fps
+Best video: <Stream: itag="160" mime_type="video/mp4" res="144p" fps="30fps" vcodec="avc1.4d400c" progressive="False" sabr="False" type="video">
+  Audio:
+- audio/mp4, 128kbps
+Best audio: <Stream: itag="140" mime_type="audio/mp4" abr="128kbps" acodec="mp4a.40.2" progressive="False" sabr="False" type="audio">
+
+======================================================================
+FAIL: test_failed_or_invalid_save_exits_nonzero (tests.qa_cli_surface.CliSurface.test_failed_or_invalid_save_exits_nonzero) (target='3')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_cli_surface.py", line 139, in test_failed_or_invalid_save_exits_nonzero
+    self.assertNotEqual(result.returncode, 0, result.stdout)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0 : ERROR - Failed to save config to <QA>\scratch\tmprb2gg5ve\config\presets\custom\3__custom_preset.json
+Failed to save config to <QA>\scratch\tmprb2gg5ve\config\presets\custom\3__custom_preset.json
+INFO - Download directory: <QA>\scratch\tmprb2gg5ve\Música 東京
+Fetching video/playlist info...
+Video title: Alpha
+Video length: 2 seconds
+Video views: 1
+Video author: Fixture
+Video description: QA...
+Thumbnail:
+Available streams:
+  Video:
+- 144p, video/mp4, 30fps
+Best video: <Stream: itag="160" mime_type="video/mp4" res="144p" fps="30fps" vcodec="avc1.4d400c" progressive="False" sabr="False" type="video">
+  Audio:
+- audio/mp4, 128kbps
+Best audio: <Stream: itag="140" mime_type="audio/mp4" abr="128kbps" acodec="mp4a.40.2" progressive="False" sabr="False" type="audio">
+
+======================================================================
+FAIL: test_loaded_custom_save_one_preserves_source (tests.qa_cli_surface.CliSurface.test_loaded_custom_save_one_preserves_source)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_cli_surface.py", line 113, in test_loaded_custom_save_one_preserves_source
+    self.assertEqual(source.read_bytes(), b'{"current_preset":"original"}', result.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: b'{\r\n  "current_preset": "original",\r\n  [597 chars]\r\n' != b'{"current_preset":"original"}' : ✓ Config saved to <QA>\scratch\tmpml7ui7sw\config\presets\custom\2__custom_preset.json
+INFO - Download directory: <QA>\scratch\tmpml7ui7sw\Downloads\RipperDownloads
+Fetching video/playlist info...
+Video title: Alpha
+Video length: 2 seconds
+Video views: 1
+Video author: Fixture
+Video description: QA...
+Thumbnail:
+Available streams:
+  Video:
+- 144p, video/mp4, 30fps
+Best video: <Stream: itag="160" mime_type="video/mp4" res="144p" fps="30fps" vcodec="avc1.4d400c" progressive="False" sabr="False" type="video">
+  Audio:
+- audio/mp4, 128kbps
+Best audio: <Stream: itag="140" mime_type="audio/mp4" abr="128kbps" acodec="mp4a.40.2" progressive="False" sabr="False" type="audio">
+
+======================================================================
+FAIL: test_numeric_save_destination (tests.qa_cli_surface.CliSurface.test_numeric_save_destination) (slot='0')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_cli_surface.py", line 100, in test_numeric_save_destination
+    self.assertEqual(changed, [path], result.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [WindowsPath('<LocalAppData>[81 chars]on')]
+
+Second list contains 1 additional elements.
+First extra element 0:
+WindowsPath('<QA>/scratch/tmpwjlrvvso/config/presets/custom/0__custom_preset.json')
+
+- []
++ [WindowsPath('<QA>/scratch/tmpwjlrvvso/config/presets/custom/0__custom_preset.json')] : INFO - Download directory: <QA>\scratch\tmpwjlrvvso\Música 東京\0
+Fetching video/playlist info...
+Video title: Alpha
+Video length: 2 seconds
+Video views: 1
+Video author: Fixture
+Video description: QA...
+Thumbnail:
+Available streams:
+  Video:
+- 144p, video/mp4, 30fps
+Best video: <Stream: itag="160" mime_type="video/mp4" res="144p" fps="30fps" vcodec="avc1.4d400c" progressive="False" sabr="False" type="video">
+  Audio:
+- audio/mp4, 128kbps
+Best audio: <Stream: itag="140" mime_type="audio/mp4" abr="128kbps" acodec="mp4a.40.2" progressive="False" sabr="False" type="audio">
+
+======================================================================
+FAIL: test_numeric_save_destination (tests.qa_cli_surface.CliSurface.test_numeric_save_destination) (slot='1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<QA>\WEB 01\tests\qa_cli_surface.py", line 100, in test_numeric_save_destination
+    self.assertEqual(changed, [path], result.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [Wind[60 chars]atch/tmpwjlrvvso/config/default_settings_<user>.json')] != [Wind[60 chars]atch/tmpwjlrvvso/config/presets/custom/1__custom_preset.json')]
+
+First differing element 0:
+Windo[58 chars]ratch/tmpwjlrvvso/config/default_settings_<user>.json')
+Windo[58 chars]ratch/tmpwjlrvvso/config/presets/custom/1__custom_preset.json')
+
+- [WindowsPath('<QA>/scratch/tmpwjlrvvso/config/default_settings_<user>.json')]
+?                                                                                          ^ ------    ^^^  ^^^^^
+
++ [WindowsPath('<QA>/scratch/tmpwjlrvvso/config/presets/custom/1__custom_preset.json')]
+?                                                                                          ^^    +++++ ^^^^^^^^ +++ ^^^^^^
+ : ✓ Config saved to <QA>\scratch\tmpwjlrvvso\config\default_settings_<user>.json
+INFO - Download directory: <QA>\scratch\tmpwjlrvvso\Música 東京\1
+Fetching video/playlist info...
+Video title: Alpha
+Video length: 2 seconds
+Video views: 1
+Video author: Fixture
+Video description: QA...
+Thumbnail:
+Available streams:
+  Video:
+- 144p, video/mp4, 30fps
+Best video: <Stream: itag="160" mime_type="video/mp4" res="144p" fps="30fps" vcodec="avc1.4d400c" progressive="False" sabr="False" type="video">
+  Audio:
+- audio/mp4, 128kbps
+Best audio: <Stream: itag="140" mime_type="audio/mp4" abr="128kbps" acodec="mp4a.40.2" progressive="False" sabr="False" type="audio">
+
+----------------------------------------------------------------------
+Ran 9 tests in 16.918s
+
+FAILED (failures=8)

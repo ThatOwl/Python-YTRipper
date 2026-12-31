@@ -1,5 +1,87 @@
 # Windows startup and permissions audit
 
+## Native Windows results · WEB-01 · 2026-12-25
+
+**The WEB-01 file safety checks passed on native Windows.** QA-40 through QA-42 passed. The accepted QA-39 interval reproduced exactly. The separate CLI probes reproduced QA-43 through QA-46. Keep the broader release on hold for QA-43 and the previously recorded QA-37. This run did not retest QA-37.
+
+Tested `qa/cli-regression` at `f96226129671096ce3699cfeb661a22f491f5cc1`. Its application files match `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. The transferred ZIP matched SHA-256 `d755f77878d3e5b4f8075bf3a2881be84e94a34f576803253717e51ffeb2639f`. Checked the extracted source and tests against the archive. See [captured test evidence and versions](docs/qa/native-windows-f962261.txt).
+
+| Acceptance check | Actual result |
+|---|---|
+| Separate processes, same revision | **10/10 passed.** Each dedicated run committed exactly one save, rejected one conflicting writer and matched the winning FPS on disk. The full suite also passed this test. |
+| Read-only file | **Pass.** HTTP 403 while read-only, unchanged file set and bytes. After restoring permissions, the same revision saved FPS 30 with HTTP 200. |
+| Open reader denying delete sharing | **Pass.** HTTP 403 with WinError 5 during replacement. The reader and disk retained original bytes. Closing the reader allowed HTTP 200 with the same revision and FPS 30. Both permission cases were repeated with response logging. |
+| Partial serialization and failed replacement | **Pass.** Injected failures returned 503. Files and session were unchanged, the draft remained dirty, and retry succeeded. No extra staged files were found in the checked fixture directories. Temporary lock files remained by design. |
+| Browser, slots and changes during Save | **Pass.** The stale tab conflicted, edits during staging survived, later job settings were retained, both custom identities round-tripped, and cancel then confirmed replacement worked. |
+| QA-39 | **Accepted limitation.** The forced external rename after validation produced 200 and lost the external bytes. This was the sole web assertion failure. Changes made earlier during staging were detected. |
+
+| Module | Original native result |
+|---|---|
+| `tests.test_preset_service` | 6 passed |
+| `tests.qa_web_presets` | 14 passed, 1 symlink skip |
+| `tests.qa_web_acceptance` | 13 passed, 1 symlink skip, QA-39 failed as documented |
+| Both skipped symlink tests, separate rerun | 2 passed using the original host token |
+| `tests.main_io_test` | 5 passed |
+| `tests.qa_cli_surface` | 4 of 9 methods passed. Five methods produced eight failures across QA-43 through QA-46. |
+
+**CLI risk.** Avoid `-sc 1` because it overwrote the default or loaded slot 2. `-sc 0` did nothing. Failed saves returned success alongside successful info, an apostrophe in an output path broke argument parsing and an unmatched quote terminated the prompt. MP4 merge and decode, CSV-driven MP3 preparation and decode, boolean save and reload, and invalid input handling passed. See the [developer handover](QA_DEV_HANDOVER.md).
+
+### Environment and limits
+
+Windows 11 x64 build 26200, Windows PowerShell 5.1.26100.7019, native CPython 3.14.11 (`os.name=nt`), local NTFS. WSL launched the Windows processes. All fixtures, dependencies and browser binaries were in an isolated Windows directory. Playwright 1.66.1 used Chromium headless shell 161.0.8219.4. FFmpeg and FFprobe 9.1, pytubefix 11.5.0. Media was generated locally. No live YouTube or MusicBrainz checks.
+
+The primary runs used `runas /trustlevel:0x20000`. Windows reported Administrators deny-only and `IsUserAnAdmin()=0`. The account retained high integrity and its original identity. Symlink creation returned WinError 1314. Only the two skipped link tests ran again under the original administrator token and passed. An initial link-only rerun launched in the wrong directory and imported no tests. The corrected run used the extracted project root. A fresh standard user profile, Python 3.13 and broader Windows compatibility remain unverified.
+
+### Repeat the package
+
+### Setup
+
+Use native Windows Python under a standard account on local NTFS. WSL and network shares exercise different file semantics. Work in a disposable copy with its own virtual environment. From a repository containing the local QA branch, export it for transfer with `git archive --format=zip --output=web01-qa.zip qa/cli-regression` and record `git rev-parse qa/cli-regression`. Extract into a fresh directory, for example `C:\QA\WEB 01`. Use a new PowerShell session there. Keep the same temporary directory across competing processes so they use the same lock.
+
+```powershell
+$env:PYTHONUTF8 = '1'
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location) 'qa-browsers'
+$env:TEMP = (New-Item -ItemType Directory -Path 'qa-temp').FullName
+$env:TMP = $env:TEMP
+py -3.14 -m venv .venv-qa
+$python = Join-Path (Get-Location) '.venv-qa\Scripts\python.exe'
+& $python -m pip install -r requirements.txt httpx playwright
+& $python -m playwright install chromium --only-shell
+& $python -c "import os, platform, sys; print(os.name, platform.platform(), sys.executable, sys.version)"
+& $python -m pip freeze
+```
+
+Confirm `os.name` is `nt`. Run each invocation separately. The first three tests are the native acceptance gate. Repeat contention ten times and stop on the first failure. No YouTube credentials or live downloads are needed.
+
+```powershell
+$case = 'tests.qa_web_acceptance.WebAcceptance'
+& $python -m unittest "$case.test_read_only_file_and_folder_preserve_original_then_retry" -v
+& $python -m unittest "$case.test_windows_open_handle_blocks_replacement_then_retry" -v
+foreach ($attempt in 1..10) {
+    & $python -m unittest "$case.test_competing_processes" -v
+    if ($LASTEXITCODE -ne 0) { break }
+}
+& $python -m unittest tests.test_preset_service -v
+& $python -m unittest tests.qa_web_presets -v
+& $python -m unittest tests.qa_web_acceptance -v
+```
+
+### Acceptance and evidence
+
+| Priority | Scenario | Expected evidence |
+|---|---|---|
+| P0 | Two processes start from the same revision | Exactly one save and one conflict per run. Final JSON matches the winner. No hangs or sharing errors. |
+| P0 | Existing preset has the read-only attribute | PUT returns 403 or 503. All original files remain byte-identical. Restoring write access allows the original revision to save. Windows checks the file only. The directory mode case is POSIX-specific. |
+| P0 | Reader holds the target open without delete sharing | Replacement fails cleanly with 403 or 503. Reader and disk show the original bytes. Closing the reader allows retry with the same revision and saved FPS 30. A skip leaves this gate open. |
+| P0 | Serialization and replacement failures | Preset suite injects a partial write and failed rename. Expect 503, unchanged files and session, dirty draft and successful retry. Native handle coverage is separate. |
+| P1 | Browser and slot behavior | Conflicts retain the draft. Later edits survive delayed Save. Check QA-40 through QA-42, both custom identities, confirmation and reload. Record symlink skips if Windows denies link creation. |
+
+**QA-39 is accepted by the user.** In the full acceptance suite only `test_noncooperating_editor_before_publication` may fail with the documented 200 and lost external edit in the forced final interval. The suite then exits nonzero. Inspect the actual failure. A different failure, an edit lost during staging, or a cooperating writer losing data remains actionable.
+
+Return the Windows build, account privilege level, filesystem, Python and package versions, test counts and skips, contention wins/conflicts, failure traces with WinError codes, and retry outcome. Note any residual staged files beside the target. Locks under the temporary directory can persist by design. Keep native results here, separate from Linux evidence. Close the disposable shell after testing.
+
+Optional CLI follow-up with FFmpeg and FFprobe on PATH and local loopback allowed — run `& $python -m unittest tests.qa_cli_surface -v`. The [Linux findings](QA_DEV_HANDOVER.md) QA-43 through QA-46 are separate from WEB-01. Use the test fixtures for numeric saves to avoid overwriting real settings.
+
 ## Retest on feature/one-click-setup at `0860de3`
 
 I repeated the original cases on 2026-12-20 using disposable NTFS copies and the same reduced-privilege Windows token. The original findings below describe `d38fe7c`. Use this section for the current branch.

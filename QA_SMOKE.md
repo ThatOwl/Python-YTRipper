@@ -1,5 +1,49 @@
 # Smoke test log
 
+## Native Windows follow-up · 2026-12-25
+
+On `f962261`, the Windows read-only and open-handle cases returned 403 then 200 on retry, and 10/10 contention runs passed. QA-40 through QA-42 passed. QA-39 reproduced within the accepted interval. Two symlink skips passed separately with the original administrator token. The CLI baseline passed 5/5. The exploratory suite passed 4/9 methods and reproduced QA-43 through QA-46. [Native results, account limitations and repeat steps](QA_WINDOWS.md) and [test evidence](docs/qa/native-windows-f962261.txt) are separate from the Linux records below.
+
+## CLI regression and controlled end-to-end checks · 2026-12-25
+
+**Decision.** The project owner accepted the documented QA-39 external-editor interval. Its deterministic reproduction remains visible and can make the acceptance command exit nonzero. The waiver covers only an external writer bypassing the lock after the final check. No change to required conflict handling for participating clients or edits during staging. See the [developer handover](QA_DEV_HANDOVER.md) and [native Windows checklist](QA_WINDOWS.md).
+
+**Scope.** Tested `846af2c4c8d996dc862c7688c4b4fb80c4056913` on a temporary worktree branched as `qa/cli-regression`. Application files match `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd`. Ran isolated archives with temporary home, settings, media, results and queues. Debian 13.5 x86_64, non-root, Python 3.13.5, pytubefix 11.4.0, FFmpeg and FFprobe 7.1.6. Browser dependencies match the WEB-01 retest below. Requests stayed local. No live YouTube, MusicBrainz or native Windows results in this run.
+
+Run each row separately with `python -m unittest tests.MODULE -v`. The table counts methods. Subtest failures are listed separately to explain unittest totals.
+
+| Module | Passed / run | Evidence |
+|---|---|---|
+| main_io_test | 5 / 5 | Basic entry, help, interactive exit and invalid flag |
+| qa_cli_surface | 4 / 9 | Five failing methods with eight failing assertions across QA-43 through QA-46. Details below. |
+| qa_smoke | 5 / 9 | QA-2, QA-3, QA-4 and QA-6 reproduced for resolution, FPS and DASH selection |
+| qa_workflows | 22 / 25 | QA-11 malformed queue history raised an error. QA-15 interrupted history and QA-17 missing FFprobe failed assertions. |
+| qa_recovery | 24 / 24 | Recovery and safety checks passed |
+| qa_release_retest | 16 / 16 | Retry, report, duplicate and interruption checks passed |
+| qa_retry_http | 1 / 1 | All 15 loopback scenarios passed in 108.45 seconds |
+| qa_tagging_integrity | 5 / 7 | QA-37 failed at both copy timings. QA-38 failed with the matching row last. Browser passed on rerun with the Chromium path configured. |
+| test_preset_service | 6 / 6 | Storage and normalization passed |
+| qa_web_presets | 15 / 15 | Including partial write, replacement failure and retry |
+| qa_web_acceptance | 13 / 15 | QA-39 accepted, one native handle skip. Standalone process contention and read-only probes also passed on Linux. |
+
+### Exploratory CLI cases
+
+[The new suite](tests/qa_cli_surface.py) launches a subprocess in a fresh source copy per method. A fixture supplies video metadata and suppresses thumbnails. Real CLI parsing, local HTTP stream reads, FFmpeg processing, report and queue writes exercise the path from arguments to files.
+
+| Scenario and expectation | Observed |
+|---|---|
+| Split-stream video should merge both tracks without generating a standalone report. | **Pass.** Full MP4 decode and FFprobe found one audio and one video track. Only the MP4 was present. |
+| CSV with a UTF-8 BOM, quoted comma and local parameters should produce two prepared MP3s without saving batch parameters. | **Pass.** Both files in a Unicode directory decoded. The zero-byte MP3 recovered, the unrelated empty M4A survived, two pending packages remained and one report contained two matching URLs and paths. No staging directory remained. |
+| Explicit false should preserve defaults and true should persist changes. Invalid inputs should fail cleanly. | **Pass.** A new CLI process loaded 720p and the extra setting survived. Missing file, URL plus file, unknown preset and invalid flag returned nonzero without tracebacks. |
+| Numeric Save should update only the requested custom slot. | **QA-43 High.** Slot 2 control passed. Slot 0 made no change. Slot 1 updated the default or the loaded slot 2 instead. |
+| Explicit Save errors should be visible to automation. | **QA-44 Medium.** Invalid ID, directory at the target and malformed JSON each logged an error but returned 0 alongside successful info output. Damaged bytes survived. |
+| A literal apostrophe should survive argv parsing. | **QA-45 Medium.** A single output path argument containing `O'Brien Music` failed with exit 2. |
+| A bad interactive line should allow recovery. | **QA-46 Medium.** An unmatched quote caused a traceback and ended loop mode before Help or Exit. |
+
+**Comparison.** Ran the same nine methods in an isolated archive of pre-WEB-01 `8cfc60a8fa5e587fadc3fb92be3a708273da4c76`. Numeric misrouting, silent failure status on invalid and blocked targets, apostrophe parsing and loop termination all predate WEB-01. The older writer additionally replaced malformed bytes and lost existing identity or unrelated fields. These controls now pass on the tested revision.
+
+**Transfer behavior.** The 15 controlled cases included exhausted 403s, disconnects, timeouts, stalls, partial payloads, 5xx recovery and permanent 400/404. Ordinary retry starts were 5.001–5.007 seconds apart. A timeout plus retry took 10.006 seconds. Two audio failures after video success fetched the video three times within the shared budget. This is still a bandwidth cost.
+
 ## Independent QA · WEB-01 retest · 2026-12-25
 
 **QA-40 through QA-42 verified on Linux. QA-39 remains reproducible.** Tested `bugfix/web-preset-edits` at `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd` from an isolated archive. The QA additions on `qa/web-01-retest` leave the application and all existing assertions unchanged. See [developer priorities](QA_DEV_HANDOVER.md).
