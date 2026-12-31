@@ -1,5 +1,115 @@
 # Smoke test log
 
+## Independent QA · integration and follow-up · 29–31 December 2026
+
+**Hold release.** QA-53 loses the original row on the merge. Its candidate protects that row in the worker case but still permits a tagged downloader to append into a conflicting CSV. Accept QA-44 independently. See [developer handover](QA_DEV_HANDOVER.md) for reproduction and ownership and [Windows audit](QA_WINDOWS.md) for native limitations.
+
+| Role | Exact commit |
+|---|---|
+| Integration, parent of this QA branch | `469c6f4d95374b626abd3a0cc149599ea891c475` |
+| QA-53 alone | `757c576c3010ff497a2b8c416b7e6bd26764b572` |
+| QA-44 alone | `fcf376d4140b94bf63bff84c1478a80ae2aea759` |
+| Unchanged CLI, candidate and publication fixtures | `e60ad4874c28b1abd7cfb61564eafc03ad6ea0ce` |
+| Unchanged readiness and inspection fixtures | `28d07e62a5bf82d8d8c49d3c0b69c265ff022cbe` |
+
+Verified merge ancestry and compared a clean export against the four candidate diffs applied to `68e8316` in order. CLI destinations `93ab8c1` entered at `cf57343`, arguments `39332c0` at `cb402e6`, report identity `3cae087 → aa3987b` at `1d13089`, and media `6de884b → 1d30f38 → c99cc5c` at `469c6f4`. No additional application differences. Both newer candidates have only the integration commit as parent. Compared the tracked file contents and four release fixtures to Git blobs on both platforms. No synthetic merge of the newer candidates was tested.
+
+### Method and findings
+
+Disposable source archives, separate homes, settings, job histories, reports, media and queues. Generated two-second FFmpeg media, local HTTP, explicit tagging metadata, real CSV writers and worker retries. Browser tests used Playwright Chromium with local or controlled responses. No live YouTube transfer, MusicBrainz enrichment, authentication, representative library measurement or physical mobile testing.
+
+- **QA-53.** To test identity independent of filename, substitute another URL at the exact output path with a blank job ID. On the merge the worker overwrote the row. On `757c576` the post-seed conflict preserved every CSV byte, wrote the intended ID3 title, exposed `report update failed` and retained one report-only marker naming both paths. Unresolved retry returned 1. Restoring the original seeded row then retrying returned 0, cleared the marker, left one written row and restored `done`. Both retries preserved audio bytes and nanosecond mtime. Matching-source claims passed.
+- **Residual QA-53.** Move that substitution earlier, immediately before the downloader seeds its row. With a blank incoming ID the candidate rejects the batch. With a fresh incoming ID both revisions publish into the conflicting CSV. The job and real worker produce `completed`, `done`, two rows and zero markers. The original unrelated row remains. This controlled case distinguishes an improper append from the original destructive replacement. See `ReportPolicy` for direct writers and `WebReportPolicy` for actual web job dispatch with deterministic worker timing.
+- **QA-44.** For info, single and batch, test invalid target, malformed JSON, directory in place of a preset and an injected disk-full serialization error. Check streams separately, read back profile bytes and decode successful outputs. On `fcf376d` all 12 cases preserved files and returned 0 with one target-specific stderr warning. Omitted, false and successful controls passed in all modes. Per-batch audio overrides stayed out of saved settings. Simultaneous primary and save failures returned the same nonzero code as the primary failure alone. The fixture injects the info failure because its offline lookup accepts arbitrary strings. The old `test_failed_or_invalid_save_exits_nonzero` still fails in three subcases by design. Its assertion predates the 29 December decision.
+- **QA-37 and QA-51.** Interrupt installation, truncate or replace the installed output and save edits through an old handle after worker exit. Verified recoverable originals and retention through queue pruning. A same-session receipt hit added no copy. Three separate sessions with one transfer produced three rewrites and three retained originals. Linux retained 77,810 bytes beside 26,295 published bytes. Windows retained 76,575 beside 25,883. These are fixture measurements. No automatic cleanup is expected. The completed package pointed to the correct bytes via `write_result.recovery_path`. The job detail omitted that path. No storage reminder appeared when the browser loaded with Autotag on, when switched on later, or when the CLI queued automatic tagging. The CLI probe suppresses worker launch and checks pre-write guidance only.
+- **QA-47–50.** Existing offline browser reproductions remain on the merge. A delayed history response removed the new card and focus. At 375 × 667, success feedback began at y=764 on both platforms. It was also outside the viewport at 360 × 740, 1280 × 500 and 1366 × 768 with 150% CSS zoom. Repeated Inspect issued two lookups without a pending indication. An unreachable result displayed “Preview ready”. Video and playlist success, invalidation and error retry controls passed.
+- **Permissions.** Deny creation separately in the selected destination and runtime jobs folder. Passive health left the directory tree unchanged. Readiness failed only the corresponding check. A direct submission produced a failed download or HTTP 503 with no saved job respectively. After access returned, readiness passed, a fresh job completed and its MP3 decoded. Sentinels survived.
+
+### Environment and replay
+
+Linux ran unprivileged on Debian 13.5 under WSL2, tmpfs, CPython 3.13.5, FFmpeg and FFprobe 7.1.6, pytubefix 11.4.0, Mutagen 1.48.1, FastAPI 0.168.4, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell build 1260. Windows versions and ACL opt-in appear in [QA_WINDOWS.md](QA_WINDOWS.md).
+
+From the repository with dependencies active and browser cache configured, use a fresh archive per revision. Set `rev` to a SHA in the table. Use the suite names below in separate processes because discovery installs media stubs. To repeat the focused candidate checks, replace the example selectors with `qa_followup_integration.SavePolicy` for QA-44 or `qa_followup_integration.ReportPolicy` and `qa_followup_integration.WebReportPolicy` for QA-53.
+
+```bash
+(
+  set -eo pipefail
+  rev=469c6f4
+  run=$(mktemp -d)
+  git archive "$rev" | tar -xf - -C "$run"
+  git archive qa/unresolved-followup tests/qa_{cli_surface,candidate_cli,candidate_media,publication_retest,web_readiness,web_inspection,followup_integration,followup_permissions}.py | tar -xf - -C "$run"
+  cd "$run"
+  export HOME="$run/home" PROJECT_ROOT="$run" PYTHONPATH="$run/source${PYTHONPATH:+:$PYTHONPATH}"
+  mkdir "$HOME"
+  unset YTRIPPER_QA_LIVE
+  status=0
+  python -m unittest discover -s tests -t . -v || status=1
+  for suite in qa_followup_integration qa_followup_permissions; do
+    python -m unittest -v "tests.$suite" || status=1
+  done
+  exit "$status"
+)
+```
+
+All counts are **passed / failed / skipped methods**. Multiple failing subtests count once per method. Discovery and standalone suites overlap. The merge's ten new integration methods include four report probes, three guidance probes and three warning checks. Only the warning-free control passed on the merge. The separate candidate runs below target their own changes. QA-39 remains a retained diagnostic. Linux discovery skipped PowerShell. Native skips are detailed in the Windows audit. Each inspection suite skipped one live metadata test.
+
+### Application at `469c6f4`
+
+| Suite | Linux | Windows |
+|---|---:|---:|
+| `discover` | 175/0/11 | 163/0/23 |
+| `qa_cli_surface` | 8/1/0 | 8/1/0 |
+| `qa_candidate_cli` | 4/0/0 | 4/0/0 |
+| `main_io_test` | 5/0/0 | 5/0/0 |
+| `qa_web_presets` | 15/0/0 | 15/0/0 |
+| `qa_tagging_integrity` | 7/0/0 | 4/0/3 |
+| `qa_release_retest` | 16/0/0 | 11/0/5 |
+| `qa_recovery` | 24/0/0 | 23/0/1 |
+| `qa_candidate_media` | 9/0/1 | 10/0/0 |
+| `qa_publication_retest` | 10/1/0 | 10/1/0 |
+| `qa_browser` | 13/0/0 | 13/0/0 |
+| `qa_web_jobs` | 5/0/0 | 5/0/0 |
+| `qa_web_shutdown` | 1/0/0 | 1/0/0 |
+| `qa_web_acceptance` | 13/1/1 | 14/1/0 |
+| `qa_followup_permissions` | 2/0/0 | 2/0/0 |
+| `qa_followup_integration` | 1/9/0 | 1/9/0 |
+| `qa_web_readiness` | 7/1/0 | 4/1/3 |
+| `qa_web_inspection` | 3/3/1 | 3/3/1 |
+| `test_url_inspection_service` | 6/0/0 | 6/0/0 |
+
+### Application at `757c576`
+
+| Suite | Linux | Windows |
+|---|---:|---:|
+| `qa_followup_integration.ReportPolicy` | 1/2/0 | 1/2/0 |
+| `test_save_download_results` | 6/0/0 | 6/0/0 |
+| `autotagging.test_tagging_worker` | 8/0/0 | 8/0/0 |
+| `qa_publication_retest` | 11/0/0 | 11/0/0 |
+| `qa_candidate_media` | 9/0/1 | 10/0/0 |
+| `qa_tagging_integrity` | 7/0/0 | 4/0/3 |
+| `qa_release_retest` | 16/0/0 | 11/0/5 |
+| `qa_recovery` | 24/0/0 | 23/0/1 |
+| `discover` | 177/0/11 | 165/0/23 |
+| `qa_followup_integration.WebReportPolicy` | 0/1/0 | 0/1/0 |
+
+### Application at `fcf376d`
+
+| Suite | Linux | Windows |
+|---|---:|---:|
+| `qa_followup_integration.SavePolicy` | 3/0/0 | 3/0/0 |
+| `test_cli_save_warning` | 3/0/0 | 3/0/0 |
+| `test_cli_arguments` | 2/0/0 | 2/0/0 |
+| `test_cli_destinations` | 2/0/0 | 2/0/0 |
+| `test_session_config_service` | 9/0/0 | 9/0/0 |
+| `test_interactive_prompt` | 8/0/0 | 8/0/0 |
+| `main_io_test` | 5/0/0 | 5/0/0 |
+| `test_web_api_app` | 7/0/0 | 7/0/0 |
+| `test_preset_service` | 6/0/0 | 6/0/0 |
+| `qa_cli_surface` | 8/1/0 | 8/1/0 |
+| `qa_candidate_cli` | 4/0/0 | 4/0/0 |
+| `qa_web_presets` | 15/0/0 | 15/0/0 |
+| `discover` | 178/0/11 | 166/0/23 |
+
 ## Independent QA · WEB-01 retest · 2026-12-25
 
 **QA-40 through QA-42 verified on Linux. QA-39 remains reproducible.** Tested `bugfix/web-preset-edits` at `d2b625d841c5c0dcc4fcc170cf019525dc2ea5dd` from an isolated archive. The QA additions on `qa/web-01-retest` leave the application and all existing assertions unchanged. See [developer priorities](QA_DEV_HANDOVER.md).

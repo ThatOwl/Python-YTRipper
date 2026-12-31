@@ -1,5 +1,27 @@
 # Windows startup and permissions audit
 
+## Independent integration QA · native Windows · 29–31 December 2026
+
+**Source checkout verified within scope. Packaged installation remains unverified.** Windows 11 build 26200, NTFS, native CPython 3.14.11 in a disposable venv launched via Windows PowerShell from WSL. Administrator token. FFmpeg and FFprobe 9.1, pytubefix 11.5.0, Mutagen 1.48.1, FastAPI 0.170.2, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1 and Chromium headless shell build 1260. App archives, browser profiles, queues and output lived under a dedicated Windows temporary directory. See the [per-suite evidence and revisions](QA_SMOKE.md) and [developer handover](QA_DEV_HANDOVER.md).
+
+- `469c6f4` passed all ten candidate media checks. An ordinary open handle blocked replacement until released. With delete sharing, an editor save through the prior handle after worker exit survived in the recovery file. The published recording, identity and report stayed unchanged. Both files decoded. Queue pruning retained the edited copy. The preset open-handle retry passed. The QA-39 external writer timing diagnostic still fails as expected.
+- `757c576` passed the worker repair sequence, including an unresolved retry and byte and mtime comparisons. The tagged downloader bypass also reproduced on NTFS through the web service. `fcf376d` passed all new warning cases and legacy CLI controls except the superseded exit assertion.
+- The two creation-denial tests used temporary non-inheriting `WD,AD` denials for the current SID in newly created folders. Each control write failed as intended. The destination failed with WinError 5 and job storage returned HTTP 503. Restoration, readiness, download and decode passed for each. Existing installer assertions were preserved.
+- Discovery skipped 11 Bash and 11 PowerShell tests requiring POSIX stubs plus one old-handle test. Windows-specific sharing tests ran separately. Integrity, release and recovery skipped 3, 5 and 1 non-root POSIX cases respectively. Readiness skipped two POSIX mode tests and one executable symlink test. Offline inspection skipped live metadata.
+
+To repeat in an isolated source export with the [QA fixtures](QA_SMOKE.md), a dedicated temporary user profile and the native test interpreter active, run each module separately. Only the permission fixture needs the ACL opt-in.
+
+```powershell
+$env:YTRIPPER_QA_ACL = '1'
+try {
+    python -m unittest -v tests.qa_followup_permissions
+} finally {
+    Remove-Item Env:YTRIPPER_QA_ACL
+}
+```
+
+**Next Windows gate.** Exercise the packaged runtime in a fresh standard-user profile, including install, repair, update, rollback, uninstall, data preservation, open handles and real write denial. The administrator source run establishes none of those installation guarantees.
+
 ## Retest on feature/one-click-setup at `0860de3`
 
 I repeated the original cases on 2026-12-20 using disposable NTFS copies and the same reduced-privilege Windows token. The original findings below describe `d38fe7c`. Use this section for the current branch.
