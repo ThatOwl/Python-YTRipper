@@ -1,5 +1,41 @@
 # Developer handover
 
+## Independent QA · integration and follow-up · 31 December 2026
+
+**Release recommendation — HOLD.** Accept the seven integrated fixes within the tested scope and QA-44 on its own branch. Return QA-53 to development. Require recovery guidance before rolling out automatic rewrites. Keep WEB-03a conditional and Inspect URL open separately. No packaged Windows candidate was available.
+
+### QA-53 · High · partial on `757c576`
+
+The original worker overwrite is fixed. A tagged downloader can still publish into an unrelated report on both platforms. This violates the 29 December decision to reject changes even if the earlier row survives. The independent test deliberately occupies the CSV just before the downloader saves. No spontaneous collision or audio loss was observed on this candidate.
+
+1. Run `python -m unittest -v tests.qa_followup_integration.WebReportPolicy` on `757c576` with the QA fixtures. A generated one-track web playlist enables Autotag and Save results. The test inserts one row with a blank job ID, the real output path and another URL. The real worker runs synchronously for deterministic observation.
+2. Expect byte-identical CSV content and visible conflict handling. The service instead reports `completed` and `done`, with two rows and zero retry markers. The new job ID makes the downloader miss the path match. The worker subsequently finds that new ID. Audio decodes.
+3. Run `python -m unittest -v tests.qa_followup_integration.ReportPolicy`. A batch containing an earlier unrelated item also commits changes when the conflicting arrival carries a job ID. An incoming blank ID rejects safely. Exchanging the CSV **after** the correct seed passes the full worker, retry and repair sequence.
+4. **QA fixes developer** should check conflicting blank-ID path and URL pairs before publishing any row, including when a new job key is present. Keep the whole batch unchanged on conflict. Preserve legitimate repeated entries, matching-source claims and worker-first updates. Verify end-to-end status and repair with no repeated tag write. The web service currently saves the CSV before it records item references and dispatches tagging. Check how a rejected initial save exposes the downloaded item and pending work.
+
+### Disposition by issue
+
+Run `python -m unittest -v tests.<selector>` in a fresh process per selector. [Smoke evidence and fixture setup](QA_SMOKE.md) and [native outcomes](QA_WINDOWS.md) cover each entry. These verdicts supersede older results below only for the listed revisions.
+
+| ID | Selector | Expected and observed | Next owner |
+|---|---|---|---|
+| QA-53 | `qa_followup_integration.WebReportPolicy` | Partial. Tagged seed changed a conflicting report as detailed above. | QA fixes developer, then independent retest |
+| QA-44 | `qa_followup_integration.SavePolicy` | Accept `fcf376d`. One specific stderr warning, unchanged files, primary exit preserved. The archived nonzero assertion is superseded. | Integration owner, retest actual merge |
+| QA-43 | `qa_candidate_cli` | Verified on `469c6f4`. All 30 slot and source combinations saved and reloaded the correct target. | Keep control |
+| QA-45 | `qa_candidate_cli` | Verified. Unicode and apostrophe in the output path survived argv and the MP3 decoded. | Keep control |
+| QA-46 | `qa_candidate_cli` | Verified. Both unmatched quote styles recovered without committing invalid edits. | Keep control |
+| QA-38 | `test_save_download_results` | Verified. Duplicate job identities rejected, repeated untagged occurrences retained. | Keep control |
+| QA-52 | `qa_publication_retest.ReportRepair` | Verified. Seeded wrong URL and path blocked until repair. | Keep control |
+| QA-37 | `qa_publication_retest.Retained` | Late editor changes survived even after worker exit and pruning. CLI and browser reminders absent. | Guidance developer, expose storage cost and manual cleanup |
+| QA-51 | `qa_publication_retest.Installed` | Originals survived interruption, truncation and replacement. Package path exists but Job Detail omits it. | Guidance developer, expose actual recovery paths |
+| QA-39 | `qa_web_acceptance.WebAcceptance.test_noncooperating_editor_before_publication` | Accepted diagnostic still fails only in the known external writer window in this suite. | Keep diagnostic and warning |
+| QA-47 | `qa_web_readiness.Readiness.test_older_poll_after_start_keeps_focused_job` | Open. Delayed history loses the new selection. | Main developer, supply polling candidate |
+| QA-48 | `qa_web_inspection.Inspection.test_success_feedback_in_viewport` | Open. Successful results can be outside the visible viewport. | Web developer, make feedback visible near Inspect |
+| QA-49 | `qa_web_inspection.Inspection.test_pending_inspection_feedback_and_repeat_click` | Open. A second click starts another metadata lookup. | Web developer, show progress and prevent duplicate requests |
+| QA-50 | `qa_web_inspection.Inspection.test_unreachable_is_not_a_ready_preview` | Open. Unreachable metadata still yields a ready banner. | Web developer, report unavailability and allow retry |
+
+**Pending independent gates.** Retest the eventual combined commit. No QA-47 or guidance candidate was supplied. Check reminders once per applicable session or run, with Autotag initially on, enabled later and off. Include playlists, receipt reuse, failed rewrites, focus, noninteractive output and discovery of retained files after pruning. Keep cleanup manual. Verify installer, upgrade and rollback with a fresh standard Windows user when available. Stream policy changes and live enrichment were outside this pass.
+
 ## Publication and report retest · 28 December 2026
 
 **Accept the complete media fix at `c99cc5c` subject to the owner's retention decision. Accept `aa3987b` for QA-52.** QA-51 and residual QA-37 passed the unchanged regressions and additional Linux and native Windows recovery checks. Use the complete chain. The intermediate `1d30f38` fixes QA-51 but still loses a late save. See [exact revisions and commands](QA_SMOKE.md) and [native sharing tests](QA_WINDOWS.md).
