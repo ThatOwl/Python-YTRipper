@@ -60,9 +60,11 @@ class OSInteractions:
         """Delegate to preferences module."""
         return preferences.read_preferences(path=prefs_path)
 
-    def write_preferences(self, prefs: Dict, prefs_path: Path | None = None) -> bool:
-        """Delegate to preferences module."""
-        return preferences.write_preferences(prefs, path=prefs_path)
+    def write_preferences(
+        self, prefs: Dict, prefs_path: Path | None = None, *, raise_on_error: bool = False,
+    ) -> bool:
+        """Allow CLI callers to report the reason a save failed."""
+        return preferences.write_preferences(prefs, path=prefs_path, raise_on_error=raise_on_error)
 
     # BATCH FILE LOADING
     @staticmethod

@@ -377,21 +377,22 @@ class CommandCLI(CLIBase):
         if args.save_config is None:
             return
 
+        target = repr(args.save_config)
         try:
             save_path = self._normalize_save_config_path(args.save_config)
-        except ValueError as exc:
-            logger.error(str(exc))
+            if save_path is None:
+                return
+
+            target = str(save_path)
+            self.preferences = self.options.to_dict()
+            if not self.os.write_preferences(self.preferences, prefs_path=save_path, raise_on_error=True):
+                raise OSError("Could not write the preset file.")
+        except Exception as exc:
+            # The primary command still runs and determines the exit status.
+            print(f"Warning - Settings were not saved to {target}. {exc}", file=sys.stderr)
             return
 
-        if save_path is None:
-            return
-
-        self.preferences = self.options.to_dict()
-        if self.os.write_preferences(self.preferences, prefs_path=save_path):
-            print(f"✓ Config saved to {save_path}")
-        else:
-            logger.error(f"Failed to save config to {save_path}")
-            print(f"Failed to save config to {save_path}")
+        print(f"✓ Config saved to {save_path}")
 
     def _load_preset_if_requested(self, args: argparse.Namespace) -> bool:
         """Load preset if requested and merge into current options.
