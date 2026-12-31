@@ -28,9 +28,11 @@ python scripts/check_branch_name.py bugfix/download-retries
 
 ## Start work and hand it over
 
-1. Start independent work from an updated `main`. If a change depends on
-   unmerged work, start from that branch and record its name and commit ID
-   in the handover. Use `git rev-parse HEAD` to capture the exact revision.
+1. For the current pre-release cycle, start development and QA from
+   `origin/task/pre-release`. See the [architecture handover](PRE_RELEASE.md)
+   for worktree commands and open issues. For a dependent change or a retest,
+   use the exact candidate revision. Record the base branch and commit ID
+   with `git rev-parse HEAD`. After release, start independent work from `main`.
 2. Keep the change focused. Include regression tests for fixes when practical.
    Record what you tested and any checks you could not run.
 3. For an independent QA pass, branch from the exact revision under test.
