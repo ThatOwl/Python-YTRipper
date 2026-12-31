@@ -1,5 +1,198 @@
 # Smoke test log
 
+## Independent publication retest · 28 December 2026
+
+[Developer verdicts and QA-53](QA_DEV_HANDOVER.md) · [Native NTFS observations](QA_WINDOWS.md) · [Supplemental probes](tests/qa_publication_retest.py)
+
+Each revision ran at its own detached HEAD with disposable storage. Used the unmodified `tests/qa_candidate_media.py` from `226c13429630cc38b21a8ffef168cdd6648a96ef`. Verified Git blob `2588c919415175482f241f1f2f0f163d4bac2f9a` in the Linux and Windows copies. New checks live in a separate module. The QA evidence branch carries the original application baseline. Run against the exact revisions below.
+
+| Revision | Linux discovery passes / skips | Independent result |
+|---|---|---|
+| `6de884bec2b0a7701007049c8a4da6afd5fa0ff2` | 163 / 11 | Parent reproduced loss after stage truncation and the late edit. |
+| `1d30f38bf502e4619c0fdd558bc397f02c10bacc` | 165 / 11 | QA-51 verified. Publication boundaries 2/3, only late edit failed. Developer publication 7/7. |
+| `c99cc5cf96226c7b0b6efd4a76f13f60751e4ed4` | 168 / 11 | QA-51 and QA-37 verified together. Boundaries 3/3, developer publication 10/10. |
+| `3cae087700b936f77688d8108284d06170ab8c2f` | 160 / 11 | Parent reproduced both first-update conflicts. Duplicate-ID replay passed. |
+| `aa3987bb9ac66a45be9e1cf754ab141dff9160a8` | 161 / 11 | QA-52 verified. First update 2/2, replay 1/1, developer report 4/4. QA-53 remains open. |
+
+Unprivileged Debian 13 under WSL2, Python 3.13.5, FFmpeg and FFprobe 7.1.6, Mutagen 1.48.1, pytubefix 11.4.0, FastAPI 0.168.4, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell build 1260. Generated media, explicit metadata and loopback only. No live YouTube or MusicBrainz testing. Discovery skipped 11 PowerShell installer tests per run.
+
+### Publication, interruption and recovery
+
+- **Damaged output.** In both media candidates, truncating staging preserved the good original. [Immediately after real installation](tests/qa_publication_retest.py#L69) I separately truncated the public file and replaced it with another decodable MP3. Both failures preserved the competing bytes, kept the source record unchanged, reported failure in the queue and CSV and gave the correct recovery path. Moving the damaged or competing file aside, restoring the original to the vacant path and retrying yielded written tags and a full decode. Neither recovery copy nor competing bytes changed.
+- **Abrupt termination.** Killing a child after displacement left the destination missing. Resume failed safely, manual restore and retry passed. Exit after installation or after retention but before the receipt left the original recoverable. Resume produced review without another write or a media mtime change. The latter boundary applies to `c99cc5c` only. Both media revisions passed 3/3 Linux publication checks with one Windows-only skip. Link, read-only, rename, copy, receipt failure and MP3/M4A duplicate controls passed.
+- **Late saves.** On `c99cc5c`, forced edits on either side of the backup digest retained the edited bytes and failed safely. A [real save after the worker process exited](tests/qa_publication_retest.py#L116) reached the inode recorded by both the package and receipt at `write_result.recovery_path`. The external title and bytes survived close and queue pruning. The public track, receipt and written CSV stayed unchanged. Both files decoded.
+- **Storage.** A verified same-session duplicate reused the recovery path. Three fresh downloader sessions against one URL and queue made one transfer and three tag rewrites. Linux retained 77,810 bytes across three originals plus a 26,295-byte published track. Originals persist beside the track as `.ytripper-*/media.original` until manual removal. Publication temporarily moves the original out of the public path. POSIX requires hard links. File identity changes and ACLs, ownership and extended attributes can differ. No power-loss guarantee was tested.
+
+### Reporting and combined controls
+
+QA-52 rejected a changed URL or output path with a matching nonempty job ID in either writer order. In each [repair test](tests/qa_publication_retest.py#L175), the conflict preserved the CSV and left a report-only marker. Retry exited 1 until the seed was restored, then exited 0 with one written row, no failed marker, and unchanged audio bytes and mtime. Valid worker-first and downloader-first updates, duplicate-ID rejection and legitimate untagged claims passed. A blank-ID replacement row with the same path and a different URL was lost on both revisions (QA-53). Four threads and four processes each merged 120 updates into 60 correct rows.
+
+Each candidate passed worker 8/8, release 16/16 and recovery 24/24. Integrity passed 6/7 on each independent branch. The media branches lacked QA-38 and the report branch lacked QA-37. A disposable archive of `68e8316` with the full diffs for `93ab8c1`, `c99cc5c`, `aa3987b` and `39332c0` applied in order passed discovery 175 with 11 skips, integrity 7/7, original candidate media 9 with one Windows skip, release 16/16 and recovery 24/24. Supplemental checks were 10/11 with QA-53 outstanding. CLI was 8/9 with only deferred QA-44 failing. There is no combined commit.
+
+### Focused reproduction
+
+Use a disposable copy per SHA with project requirements and FFmpeg and FFprobe on PATH. The following Bash example uses the full media fix. Repeat setup for the report SHA before running report tests. Install httpx and Playwright with Chromium for the wider suites and set PLAYWRIGHT_BROWSERS_PATH before changing HOME. Run discovery in its own process to isolate its stubs.
+
+```bash
+set -eo pipefail
+rev=c99cc5cf96226c7b0b6efd4a76f13f60751e4ed4
+run=$(mktemp -d)
+git archive "$rev" | tar -xf - -C "$run"
+git archive 226c134 tests/qa_candidate_media.py | tar -xf - -C "$run"
+git archive qa/publication-retest tests/qa_publication_retest.py | tar -xf - -C "$run"
+cd "$run"
+export HOME="$run/home" PROJECT_ROOT="$run" PYTHONPATH="$run/source"
+mkdir "$HOME"
+python -m unittest tests.qa_candidate_media.PublicationBoundaries tests.qa_candidate_media.Publication -v
+python -m unittest tests.qa_publication_retest.Installed tests.qa_publication_retest.Retained tests.qa_publication_retest.Storage -v
+```
+
+For `1d30f38` omit Retained and Storage and expect the original late-save assertion to fail. For `aa3987b` use the following commands after setup. The last test reproduces QA-53.
+
+```bash
+python -m unittest tests.qa_candidate_media.FirstReportUpdate tests.qa_candidate_media.Replay -v
+python -m unittest tests.qa_publication_retest.ReportRepair tests.qa_publication_retest.MatchingUntagged -v
+python -m unittest tests.qa_publication_retest.UntaggedConflict -v
+```
+
+## Independent fix candidates · 28 December 2026
+
+**HOLD for QA-51 and residual QA-37.** [Detailed findings](QA_DEV_HANDOVER.md) · [Native Windows](QA_WINDOWS.md). Each candidate has the single parent `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Tested at detached HEAD in its own worktree. The separate evidence branch contains QA files and the baseline application. Run candidate tests against the listed SHAs.
+
+| Candidate and tested SHA | Linux discovery passed / skipped | Independent verdict |
+|---|---|---|
+| QA-43 · bugfix/cli-save-destinations · `93ab8c15a3bd3afa637a40bd447e3cd74267ebbc` | 160 / 11 | Verified. Accept. |
+| QA-37 · bugfix/tagging-in-place-edits · `6de884bec2b0a7701007049c8a4da6afd5fa0ff2` | 163 / 11 | Partial. Original cases pass. Block on publication risks. |
+| QA-38 · bugfix/report-duplicate-ids · `3cae087700b936f77688d8108284d06170ab8c2f` | 160 / 11 | Verified for duplicate IDs. Accept with separate QA-52 follow-up. |
+| QA-45–46 · bugfix/cli-argument-handling · `39332c0d161e9bf4d9fae0dab47d33942111ffc5` | 160 / 11 | Verified. Accept both. |
+
+Debian 13 under WSL2, unprivileged CPython 3.13.5, FFmpeg and FFprobe 7.1.6, pytubefix 11.4.0, Mutagen 1.48.1, FastAPI 0.168.4, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell build 1260. Tests used isolated homes, queues, configurations, generated audio, explicit metadata and loopback. No live YouTube or MusicBrainz requests. Discovery skipped 11 PowerShell installer tests per run. CLI fixture copied unchanged from `f96226129671096ce3699cfeb661a22f491f5cc1`.
+
+### Controlled checks
+
+- **Baseline.** CLI 4/9, integrity 5/7. Reproduced QA-43 through QA-46, both QA-37 timings and QA-38 matching-last. Counts are methods, including failures with several subcases.
+- **QA-43.** CLI 6/9. Remaining failures were QA-44–46. In 30 subprocess save/reload pairs, every digit 0–9 changed only its target from default, a different custom slot and immutable ah. File listings, identity, extra fields and reloaded directory agreed. Invalid JSON, symlink, non-ASCII zero and false preserved the profiles. All 36 legacy web POST combinations kept boolean aliases including 0 and 1. Named web presets 15/15, API 7/7, preset service 6/6 and developer destination tests 2/2 passed.
+- **QA-37.** Integrity 6/7 with QA-38 outstanding. Publication tests 5/5, tagging worker 8/8, report 1/1. Queued and both timed in-place copies retained Mine and rejected reuse. Rename controls passed. Three concurrent occurrences produced one real write per MP3/M4A group and three correct report rows. Link, read-only and competing-create checks passed. Denied install restored the original. Forced child exit 73 between displacement and install left the original under .ytripper-* and the public path missing. Resume failed safely. Manual restoration followed by retry produced a decodable tagged file. Receipt failure showed review. Additional publication boundaries passed 1/3. See QA-51 and QA-37.
+- **QA-38.** Integrity 6/7 with QA-37 outstanding. Tagging worker 8/8 and report 3/3. Retry rejected both conflicting orders and an identical duplicate with exit 1, unchanged CSV bytes, unchanged media bytes and mtime, and a report-only marker. After repair exit 0, one written row, no marker. Repeated untagged entries, duplicate input rejection, single-row updates and four threads then four processes each merging 120 events into 60 correct rows passed. First-update identity checks failed 0/2 on base and candidate, recorded as QA-52.
+- **QA-45–46.** CLI 6/9 with only QA-43 and QA-44 outstanding. Argument tests 2/2. FFmpeg decoded the generated download under Música 東京/O'Brien Music. Both unmatched quotes produced errors, Help worked and Exit returned 0. Saved session resolution stayed 720p. The quoted drive path resolved to the expected /mnt/d mapping on WSL and kept its drive on Windows.
+- **Shared controls.** Both CLI branches passed config 9/9, prompt 8/8 and main I/O 5/5. Both media branches passed release retest 16/16 and recovery 24/24.
+- **Integration check only.** Applied the four complete diffs in table order to a disposable archive of the base. No combined commit. Discovery 169 passed / 11 skipped, integrity 7/7, release 16/16, recovery 24/24, CLI 8/9 with only deferred QA-44 failing. All four expanded CLI and legacy API checks passed. The expanded media module had five passes, one Windows-only skip and four failed methods covering QA-37, QA-51 and both QA-52 variants.
+
+### Repeat from any local checkout
+
+Use a disposable worktree per SHA, unprivileged Python with project requirements plus httpx, Playwright and Chromium, and FFmpeg and FFprobe on PATH. The example uses QA-37. For other candidates change the SHA and select only the relevant modules below. Run discovery separately because it installs media stubs.
+
+```bash
+revision=6de884bec2b0a7701007049c8a4da6afd5fa0ff2
+run=$(mktemp -d)
+git worktree add --detach "$run/app" "$revision" &&
+git archive qa/candidate-verification tests/qa_cli_surface.py tests/qa_candidate_cli.py tests/qa_candidate_media.py | tar -xf - -C "$run/app" &&
+cd "$run/app" || exit 1
+export PROJECT_ROOT="$PWD" PYTHONPATH="$PWD/source" HOME="$run/home"
+mkdir "$HOME"
+python -m unittest tests.qa_candidate_media.Publication -v
+python -m unittest tests.qa_candidate_media.PublicationBoundaries -v
+python -m unittest tests.qa_tagging_integrity -v
+python -m unittest tests.qa_release_retest -v
+python -m unittest tests.qa_recovery -v
+python -m unittest discover -s tests -t .
+```
+
+Save the Playwright browser cache location in PLAYWRIGHT_BROWSERS_PATH before changing HOME. For QA-38 substitute `tests.qa_candidate_media.Replay` and `tests.qa_candidate_media.FirstReportUpdate` for the two publication classes. On each CLI branch run `python -m unittest tests.qa_cli_surface -v` and the relevant methods below in fresh processes.
+
+```bash
+# QA-43
+python -m unittest tests.qa_candidate_cli.Commands.test_numeric_matrix tests.qa_candidate_cli.Commands.test_unsafe_slots tests.qa_candidate_cli.LegacyAPI -v
+# QA-45 and QA-46
+python -m unittest tests.qa_candidate_cli.Commands.test_argv_and_prompt -v
+```
+
+## Inspect URL · real browser smoke · 2026-12-26
+
+**Reproduced missing visible feedback.** Tested `qa/web-03-acceptance` at `3e7e328f34acd7120614386f9fe151c9fcc5240c` with unchanged application code from `68e8316`. [QA-48 through QA-50](QA_DEV_HANDOVER.md) reproduced in Linux and native Windows Chromium. The exact user link and viewport were unknown.
+
+The [new suite](tests/qa_web_inspection.py) runs Playwright against real Uvicorn, page assets, URL validation, inspection services and controls. The default tests substitute external reachability and metadata, delay a real response, and inject one HTTP 503. They check the raw response against what was rendered, keyboard and touch input, result bounds, repeated clicks and recovery. Each test uses disposable storage. Run each command separately from discovery with the project dependencies, httpx, Playwright and its Chromium headless shell installed.
+
+```sh
+python -m unittest tests.test_url_inspection_service -v
+python -m unittest tests.qa_browser -v
+python -m unittest tests.qa_web_inspection -v
+YTRIPPER_QA_LIVE=1 python -m unittest tests.qa_web_inspection.Inspection.test_live_video_and_playlist -v
+```
+
+Debian 13.5 x86_64, Python 3.13.5, FastAPI 0.168.4, Starlette 1.11.2, Uvicorn 0.58.0, httpx 0.29.0, pytubefix 11.4.0, Playwright 1.66.1, Chromium 161.0.8219.4. [Native Windows](QA_WINDOWS.md) used the same QA module. Both platforms used separate temporary environments for test dependencies.
+
+| Check | Result |
+|---|---|
+| Existing service and Chromium regressions | Linux 6/6 and 13/13 passed. Their assertions did not catch the three findings. |
+| New offline tests | On each platform 3 methods passed, 3 failed and the live method skipped. Seven failed assertions include four viewport cases, two pending-state checks and one unreachable case. Linux took 22.09 s and Windows took 20.38 s. |
+| Successful workflow | Enter activated inspection. Switching from video to a playlist cleared old details, rendered six entries and preserved the selected output. Invalid input disabled Inspect and Start. |
+| Failure and retry | A metadata exception and an HTTP 503 each displayed a problem. Both could be retried without edits. An unreachable response without an error string incorrectly claimed success. |
+| Live, explicitly enabled | [Video](https://youtu.be/aqz-KE-bpKQ) and [six-item playlist](https://www.youtube.com/playlist?list=PLK-wX9rC-lPPgFaXPQuyVX-WfW8EWHA_3) both returned titles and item counts and rendered the expected preview. Linux times were 1.59 s and 6.74 s. These are individual samples. No jobs, credentials or media downloads were involved. |
+
+### QA-48 · first feedback after clicking Inspect
+
+Linux CSS pixel bounds before any scrolling to the result. The acceptance check looks for an in-view banner, title summary or state badge. DOM visibility alone passes for elements outside the viewport. Widths below 500 used mobile touch emulation. CSS zoom does not test physical devices or browser toolbar zoom.
+
+| Viewport | Zoom | Banner top–bottom | Summary top | Result |
+|---|---:|---:|---:|---|
+| 1366 × 768 | 100% | 533–553 | 819 | Title banner visible |
+| 390 × 844 | 100% | 764–784 | 1091 | Title banner visible |
+| 375 × 667 | 100% | 764–784 | 1091 | All result indicators below viewport |
+| 360 × 740 | 100% | 764–784 | 1122 | All below |
+| 1280 × 500 | 100% | 533–553 | 819 | All below |
+| 1366 × 768 | 150% | 913–943 | 1340 | All below |
+
+Compare [completed](docs/qa/inspection/mobile-complete.png) and [after scrolling](docs/qa/inspection/mobile-after-scroll.png) at 375 × 667. The controlled server returned a valid preview before the first screenshot. The [unreachable example](docs/qa/inspection/unreachable.png) is a separate failure.
+
+## Independent QA · WEB-03a · 2026-12-26
+
+**QA-17 and QA-40 through QA-42 passed.** The only newly logged issue is [QA-47](QA_DEV_HANDOVER.md), an out-of-order job history response that disrupts focus. It predates the form change. QA-39 remains accepted. [Native Windows](QA_WINDOWS.md) was tested separately.
+
+Branched `qa/web-03-acceptance` directly from `task/web-download-form` at `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Used archived source, disposable settings, jobs, queues, output paths and temporary homes. Debian 13.5 x86_64 under WSL2, non-root, Python 3.13.5, FastAPI 0.168.4, Starlette 1.11.2, Pydantic 2.14.4, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell 161.0.8219.4, pytubefix 11.4.0, FFmpeg and FFprobe 7.1.6. Starlette issued its httpx deprecation warning. The checks used loopback Uvicorn, TestClient, controlled responses and local fixtures. No live YouTube or MusicBrainz testing.
+
+### Linux runs
+
+Each row ran as a fresh process with `python -m unittest` followed by the arguments below. Counts overlap. Discovery installs media stubs.
+
+| Arguments | Result |
+|---|---|
+| `tests.test_web_api_app tests.test_session_config_service tests.test_download_job_service -v` | 18 passed |
+| `discover -s tests -t .` | 158 passed, 11 PowerShell skips, 169 total |
+| `tests.qa_browser -v` | 13 passed |
+| `tests.qa_web_jobs -v` | 5 passed |
+| `tests.qa_web_presets -v` | 15 passed |
+| `tests.qa_web_shutdown -v` | 1 passed |
+| `tests.test_health_check_service tests.test_web_launcher -v` | 12 passed. Separate module runs also passed 8 and 4 respectively. |
+| `tests.qa_workflows.WorkflowChecks.test_health_flags_missing_ffprobe -v` | 1 passed |
+| `tests.test_preset_service -v` | 6 passed |
+| `tests.qa_web_acceptance -v` | 13 passed, 1 native Windows skip, 1 accepted QA-39 failure |
+| `tests.qa_web_readiness -v` | 7 passed, 1 failure under QA-47 |
+
+### Initial control bounds
+
+Bottom edges in CSS pixels from the top of the document after local URL validation, before any scrolling. [Real server checks](tests/qa_web_readiness.py#L75) used a fresh Chromium context per viewport and mobile emulation on the narrower two. Light and dark results matched. The destination length and font wrapping can change the last edge.
+
+| Viewport | URL | Output | Destination | Start |
+|---|---:|---:|---:|---:|
+| 1366 × 768 | 238 | 353 | 353 | 445 |
+| 390 × 844 | 246 | 361 | 448 | 580 |
+| 320 × 640 | 279 | 394 | 481 | 613 |
+
+All four controls were enabled and fully visible. Tab advanced through them in that order. Theme choice persisted on navigation. A long Unicode path produced no page-level horizontal overflow at 100%, 150% or 200% CSS zoom. Physical phones, browser toolbar zoom and on-screen keyboards remain outside this emulation. The original browser test with its shorter destination measured Start at 540 on 390 × 844.
+
+### Independent checks and rationale
+
+| Scenario | Expected behavior and actual evidence |
+|---|---|
+| Cold startup and reload | **Pass.** [Remove each asset](tests/qa_web_readiness.py#L35) from a disposable copy to test actual server errors. CSS, app, draft, presets and UI modules each gave 404, a visible alert and disabled Start. Cache-disabled reload after restoration fetched all five with 200 and restored Start. The launcher marker, MIME types and route restrictions passed. |
+| QA-17 and recovery | **Pass.** [Limit PATH](tests/qa_web_readiness.py#L114) to one real executable at a time. Passive diagnostics and explicit readiness named the missing executable. Python dependencies remained healthy. A failed check disabled Start. Restoring the binary, retrying and refreshing cleared the failure. |
+| Saved versus active permissions | **Pass.** [Real directory permissions](tests/qa_web_readiness.py#L141) denied a control write. The saved warning allowed a healthy alternate through to the recorded runner. Reversing the paths allowed passive health but blocked Start after explicit checking. Restoring permission and retrying succeeded without editing the path. Preset bytes and checked folders stayed clean. |
+| Permission lost after checking | **Pass.** [Revoke access after success](tests/qa_web_readiness.py#L281) to verify execution still handles the failure. With remote lookup substituted, the normal job failed during staging, displayed permission denied and left no output or tagging package. A fresh check failed. |
+| Delayed readiness and retry | **Pass.** [Held failure](tests/qa_web_readiness.py#L196) from a real invalid destination could not replace a later success after a path and WebM edit. The original browser suite also covered A → B → A, delayed success, delayed 503, current failure and retry. |
+| Polling | **Partial.** History and health polling preserved a long path, caret selection and focus without creating the draft, saved or runtime directories. Ordinary card and accepted-options focus passed. QA-47 reproduced when the earlier empty history arrived after the new job. |
+| Preset and tab safety | **Pass except accepted QA-39.** Later Save results edits, Autotag-only changes, failed Save, two competing tabs, both slot identities, damaged format confirmation and cancellation passed. An edit during staging returned 409. The forced external rename after the final check still returned 200. |
+
 ## Native Windows follow-up · 2026-12-25
 
 On `f962261`, the Windows read-only and open-handle cases returned 403 then 200 on retry, and 10/10 contention runs passed. QA-40 through QA-42 passed. QA-39 reproduced within the accepted interval. Two symlink skips passed separately with the original administrator token. The CLI baseline passed 5/5. The exploratory suite passed 4/9 methods and reproduced QA-43 through QA-46. [Native results, account limitations and repeat steps](QA_WINDOWS.md) and [test evidence](docs/qa/native-windows-f962261.txt) are separate from the Linux records below.

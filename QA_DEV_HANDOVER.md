@@ -1,5 +1,75 @@
 # Developer handover
 
+## Publication and report retest · 28 December 2026
+
+**Accept the complete media fix at `c99cc5c` subject to the owner's retention decision. Accept `aa3987b` for QA-52.** QA-51 and residual QA-37 passed the unchanged regressions and additional Linux and native Windows recovery checks. Use the complete chain. The intermediate `1d30f38` fixes QA-51 but still loses a late save. See [exact revisions and commands](QA_SMOKE.md) and [native sharing tests](QA_WINDOWS.md).
+
+**Owner decision before media rollout.** Retain one original per automatic rewrite until manual removal, or require a different recovery policy. I recommend keeping the recoverable originals for now and making the disk cost and cleanup instructions visible before rollout. In [three separate sessions](tests/qa_publication_retest.py#L225) the same URL triggered one transfer but three rewrites. The three backups plus the public file used about four times the final track size. A same-session receipt hit added no copy. Queue pruning left the recovery file intact. An editor saving through the old handle after worker exit updated the backup only. Close editors and compare versions before cleanup.
+
+### QA-53 · Medium · first worker update can discard an unrelated untagged CSV row
+
+**Reproduced on the parent and candidate, also in the combined archive.** Run `python -m unittest tests.qa_publication_retest.UntaggedConflict tests.qa_publication_retest.MatchingUntagged -v` against `aa3987b`. [The failing test](tests/qa_publication_retest.py#L209) uses the real report writer to make a valid replacement CSV with a blank job ID, the same output path and another video URL. Replace the seeded report before releasing the queued worker. The original replacement row disappears, the worker writes its own URL and tags, and Job Detail says done. The audio itself is correctly tagged. The test deliberately exchanges the report. No spontaneous report collision was observed.
+
+In `source/autotagging/runtime_tagging/results_report.py` at `aa3987b`, lines 237–246 fall back to the output path. Lines 98–104 check identity only for an existing nonempty ID. Lines 92–94 remove the matched row. Preserve unrelated rows when a path matches but the populated source URL differs. Prefer a report-only conflict for ambiguous replacement reports. Keep matching untagged claims, genuine worker-first inserts, repeated playlist rows and nonempty-ID guards working. Retry after repair must leave audio unchanged.
+
+QA-53 is separate from the verified nonempty-ID case QA-52. The previous QA-37 and QA-51 hold below concerns the superseded candidate. QA-44 remains deferred. These recommendations cover the requested changes, with no blanket release sign-off.
+
+## Independent candidate verdicts · 28 December 2026
+
+**Hold release and QA-37 integration.** Accept QA-43, QA-38 for duplicate IDs, and QA-45–46 on their own revisions. All five original reproductions passed on their respective fixes. Additional publication tests found two ways to lose data. QA-44 remains deferred to the owner. See [exact SHAs and retest commands](QA_SMOKE.md#independent-fix-candidates--28-december-2026) and [native Windows](QA_WINDOWS.md).
+
+| Priority | Status and next action |
+|---|---|
+| P0 · QA-51 · new | On `6de884b` the backup is deleted **before** the worker verifies the published bytes. Keep a recoverable original through verification. Never overwrite a competing file while recovering. |
+| High · QA-37 · partial | The original same-inode and rename cases pass. A writer retaining the old handle can still lose a saved edit after the last backup check. Provide recovery or get an explicit decision about this documented exposure. The preset exception QA-39 does not cover media. |
+| Medium · QA-52 · pre-existing | A changed URL or output path with the same single job ID is overwritten on the first worker update. Protect this path as well as retry. Keep normal worker-first creation working. |
+
+### QA-51 · failed publication can leave no intact recording
+
+Run [test_stage_truncated_before_install](tests/qa_candidate_media.py#L170) against `6de884b`. The test deliberately truncates the private edit after its digest was computed, immediately before the real install. Linux lost a 25,220-byte original and NTFS lost 24,809 bytes. Only a zero-byte Song.mp3 remained. Both the package and report correctly indicated failure. No original was left for manual restoration.
+
+The candidate removes the backup in `source/autotagging/runtime_tagging/media_identity.py:124`. The final identity and byte check is later in `worker.py:489–493`. Keep the backup until that check succeeds. On failure preserve a byte-identical original at the destination or a reported recovery path, refuse a success receipt and retain a way to retry. This was controlled damage to staging, with no evidence of spontaneous truncation.
+
+### QA-37 · documented open-handle exposure reproduced
+
+[Two timed writes](tests/qa_candidate_media.py#L185) use a second descriptor held across rename. An external editor saves a decodable MP3 titled “External edit”, flushes, syncs and reads it back. Before the final backup digest the worker fails safely and retains the edited backup. Immediately after that digest returns, the same write disappears when the backup is unlinked and the handle closes. The package ends in done and the CSV says written. Native Windows requires a delete-sharing handle for this reproduction. A normal open reader safely blocked publication.
+
+The tested timings are deterministic and give no incident rate. Closing the check-to-unlink interval alone cannot protect writes to an old descriptor after unlink. Consider retaining the displaced original for a defined recovery period. Document any residual guarantee and have the owner decide before sign-off.
+
+### QA-52 · first report write trusts a reused ID
+
+[Change only the URL or only the path](tests/qa_candidate_media.py#L225) in the sole seeded row before allowing the worker to process its queued package. On the base and `3cae087`, the worker silently replaces the changed row and the job shows done. The audio is correctly tagged. No spontaneous ID collision was observed. The fixture models an externally edited report.
+
+In `results_report.py`, identity checks in `update_from_package` run only for replay. If an existing nonempty ID now identifies another URL or destination, preserve the CSV bytes and surface a report-only failure. After repair, retry should update one row without retagging. Keep duplicate-ID rejection and legitimate inserts intact.
+
+## Inspect URL · additional browser QA · 2026-12-26
+
+**Keep Inspect URL open for QA-48 through QA-50.** Tested `3e7e328f34acd7120614386f9fe151c9fcc5240c` with application code from `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Both live links produced metadata on Linux and Windows. A successful inspection can leave the visible screen unchanged. The reporter's exact URL and viewport were unavailable, so these reproductions establish plausible causes for the symptom. See [measurements and commands](QA_SMOKE.md) and [Windows results](QA_WINDOWS.md).
+
+| ID | Reproduction and evidence | Suggested acceptance |
+|---|---|---|
+| QA-48 · Medium | [Tap Inspect on 375 × 667](tests/qa_web_inspection.py#L111). The button ends at 636 px. The [completed screen](docs/qa/inspection/mobile-complete.png) shows no result. The first banner starts at 764 px and the [preview appears after scrolling](docs/qa/inspection/mobile-after-scroll.png). Also reproduced at 360 × 740, 1280 × 500 and 1366 × 768 with 150% CSS zoom. [Opening the details element](source/web/assets/app.js#L686) does not bring it into view. | Show an obvious result or error at the action, with a way to reach the details. Preserve the user's focus and avoid scrolling away from subsequent edits. Verify actual viewport intersection before any test action that scrolls. |
+| QA-49 · Medium | [Hold the first inspection response](tests/qa_web_inspection.py#L173). The button remains idle and enabled. A second click invokes a second remote check. The [handler](source/web/assets/app.js#L658) ignores superseded replies but gives no indication that work is underway. Live playlist checks took over six seconds. | Give immediate, accessible feedback. Keep one active lookup per unchanged URL, allow retry after failure and preserve QA-5 protection when the user edits the URL. |
+| QA-50 · Medium | [Make the reachability check return false](tests/qa_web_inspection.py#L148). The [service](source/application/url_inspection_service.py#L63) returns HTTP 200 through the API with no fetched info and no error string. The UI displays [“Preview ready” alongside “Not reachable”](docs/qa/inspection/unreachable.png). | Use reachability and fetched-info flags when deciding whether a preview exists. Provide accurate failed or unavailable feedback and allow retry. Preserve local eligibility for Start while inspection remains optional. |
+
+No automatic download was submitted. The repeated checks in QA-49 concern metadata requests only. No application edits were made.
+
+## Independent QA · WEB-03a · 2026-12-26
+
+**Conditional acceptance.** The new form, asset handling, readiness checks and WEB-01 regression cases passed on the tested paths at `68e8316a947284fbae826ea8fb4bb5899277dd1c`. Keep the polling focus requirement open for QA-47. The [Linux test matrix](QA_SMOKE.md) and [native Windows results](QA_WINDOWS.md) document coverage on `qa/web-03-acceptance`. No application changes.
+
+### QA-47 · Medium · an older history poll hides a newly accepted job and drops keyboard focus
+
+Run `python -m unittest tests.qa_web_readiness.Readiness.test_older_poll_after_start_keeps_focused_job -v`. The [probe](tests/qa_web_readiness.py#L227) holds the real empty GET /api/jobs reply. Start a job, let its newer refresh populate the list and details, focus the new card and then release the older response. The list reads “No jobs yet.” The card and detail disappear and the active element loses its job ID. A later poll restores the card. The acceptance banner still shows the ID, the stored job survives and the recording runner was called exactly once.
+
+**Reproduced on Linux and native Windows.** The same probe failed on pre-WEB-03a `846af2c` on Linux. Ordinary polling retained field, card and summary focus. [refreshJobs](source/web/assets/app.js#L587) can apply stale history before it checks the focused card. Track request order across interval, manual and post-submit refreshes. Discard superseded list and detail replies before changing selection or focus. Verify that a stale empty list cannot replace the accepted job and that newer legitimate empty histories still render.
+
+- **QA-17 verified fixed.** Removing either executable independently from the Linux server PATH identified only the missing tool. Restoring it and retrying worked. Both platforms passed the focused FFprobe test.
+- **QA-40 through QA-42 verified.** Delayed Save, failure and retry, custom identities, malformed formats, cancellation, confirmation and two-tab conflicts passed. Native file contention, read-only and open-handle retry checks passed.
+- **QA-39 remains an accepted limitation.** The owner accepted only the external rename after validation and before publication. This supersedes the earlier open status below. The unmodified diagnostic still fails as expected. Conflicts during staging remain protected.
+
+This assessment covers WEB-03a. The separate release risks QA-37 and QA-43 from earlier QA branches were outside this pass.
+
 ## CLI regression and WEB-01 decision · 2026-12-25
 
 **Decision recorded by request of the project owner.** QA-39 is an **accepted limitation** and no longer blocks WEB-01. An external program that bypasses the lock can still lose an edit made after the last revision check and before replacement. Keep the [user warning](README_WebUI.md#api-routes) and deterministic probe. Only this precise interval is accepted. Earlier changes during staging and conflicting writes from participating clients must still be protected. QA-40 through QA-42 passed on Linux and [native Windows](QA_WINDOWS.md). The Windows run used a reduced token with high integrity. A fresh standard user profile remains unverified.

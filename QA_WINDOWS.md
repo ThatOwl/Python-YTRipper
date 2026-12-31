@@ -1,5 +1,76 @@
 # Windows startup and permissions audit
 
+## Publication retest on NTFS · 28 December 2026
+
+Native Windows 11 build 26200, CPython 3.14.11, FFmpeg and FFprobe 9.1, FastAPI 0.170.1, pytubefix 11.5.0, httpx 0.29.0, Mutagen 1.48.1. Exported separate source, config and test trees from the [exact revisions](QA_SMOKE.md) to NTFS. Used Windows PowerShell, a temporary venv and per-revision HOME, USERPROFILE, TEMP and TMP. Targeted native runs used the existing administrator token. Standard-user permissions, ACL preservation and a fresh install remain outside this result.
+
+| Revision | Native evidence |
+|---|---|
+| `6de884b` → `1d30f38` → `c99cc5c` | Unchanged boundary tests passed 1/3, 2/3 and 3/3 respectively. Stage truncation stopped losing the original at the middle revision. Only the complete fix preserved the late edit. |
+| `1d30f38` | Publication 4/4, developer publication 7/7, supplemental installed-output checks 3/3. |
+| `c99cc5c` | Publication 4/4, developer publication 9 passed with one POSIX-only skip, supplemental installed-output, retained-original and storage checks 7/7. Original in-place copies, rename, duplicate MP3/M4A writes and both interrupted queue outcomes passed. |
+| `3cae087` → `aa3987b` | First update went from 0/2 to 2/2. Duplicate-ID replay passed on both. Report candidate passed developer cases 4/4, thread/process stress, both real writer orders, report repairs 2/2 and matching untagged claim. QA-53 reproduced on both. |
+
+**Sharing modes.** An ordinary open reader blocked rename with WinError 32. The original stayed byte-identical with no staging residue. Closing and retrying succeeded. A CreateFileW editor allowing read, write and delete sharing saved through its existing handle after a separate worker process exited successfully. The recovery copy held the exact edited MP3, including title “Editor saved”. The public file still had “Song”. FFmpeg decoded both and the successful CSV and receipt remained unchanged. This native probe covers the scenario skipped by the POSIX-only developer method.
+
+**Storage and restart.** Three sessions made one transfer and three rewrites. The three retained originals totaled 76,575 bytes alongside 25,883 public bytes. Queue pruning preserved the late edit. Forced process exits before install, after install and after backup retention preserved the original. Manual restore and retry succeeded for a missing destination. An installed edit lacking a receipt went to review without rewriting. [Full reproduction and remaining risks](QA_DEV_HANDOVER.md).
+
+## Native candidate verification · 28 December 2026
+
+Native Windows 11 build 26200, Windows PowerShell through WSL, CPython 3.14.11, FFmpeg and FFprobe 9.1, FastAPI 0.169.1, pytubefix 11.5.0, Mutagen 1.48.1 and httpx 0.29.0. Used separate NTFS archives exported from each [tested revision](QA_SMOKE.md#independent-fix-candidates--28-december-2026), a temporary venv and isolated HOME, USERPROFILE, TEMP and TMP. This run used the existing administrator token. It establishes file sharing behavior. Fresh installation and standard-user ACLs remain unverified. Targeted tests only.
+
+| Target | Independent native evidence |
+|---|---|
+| QA-43 · 93ab8c1 | Both destination tests and both original numeric CLI checks passed. All 30 full save/reload pairs, unsafe destination checks and 36 legacy API combinations passed. |
+| QA-37 · 6de884b | All five developer publication cases passed. In-place copy, concurrent duplicates, rename, interrupted write with and without a receipt and repeated M4A passed. Four additional recovery checks passed, including a real stopped child process. |
+| QA-38 · 3cae087 | All three report cases, threaded and process merges, conflict repair and retry passed. Used an injected first report-write denial to exercise replay independently of POSIX permission bits. First-update URL-only and path-only changes were both overwritten (QA-52). |
+| QA-45–46 · 39332c0 | Both argument tests and the generated MP3 / prompt workflow passed. Native drive syntax, spaces, apostrophe, Unicode, both bad quote types, retained settings, Help and Exit worked. |
+
+**Open-handle distinction.** An ordinary Python reader prevented rename with WinError 32. The worker failed cleanly, left the original bytes intact and retried successfully after close. A native CreateFileW editor with read, write and delete sharing allowed rename. The worker retained the external edit when saved before the last backup digest. Immediately after that digest the flushed edit vanished on close, with package done and CSV written. The forced stage truncation also left a zero-byte public file and no original (QA-51). See [the reproduction tests](tests/qa_candidate_media.py).
+
+Run the following from the isolated QA-37 copy with its venv active and the QA module copied in as described in the smoke log.
+
+```powershell
+$env:PYTHONUTF8 = '1'
+python -m unittest tests.autotagging.test_media_publication -v
+python -m unittest tests.qa_candidate_media.Publication -v
+python -m unittest tests.qa_candidate_media.PublicationBoundaries -v
+```
+
+## Inspect URL · native Windows · 2026-12-26
+
+Tested `3e7e328` with the [new Chromium probes](tests/qa_web_inspection.py) on an isolated NTFS copy. Native Windows 11 build 26200, CPython 3.14.11, reduced PowerShell token with `IsUserAnAdmin()=0`, FastAPI 0.168.5, pytubefix 11.5.0, httpx 0.29.0, Playwright 1.66.1 and Chromium 161.0.8219.4. No fresh standard-account or physical phone checks.
+
+- Offline run of `python -m unittest tests.qa_web_inspection -v` took 20.38 s. Three methods passed, three failed and the live test skipped. [QA-48 through QA-50](QA_DEV_HANDOVER.md) all matched Linux.
+- At 375 × 667 and 360 × 740 the first completed banner began at 764 px. At 1280 × 500 it began at 533 px. At 1366 × 768 with 150% CSS zoom it began at 859 px. All four were outside the viewport. At normal zoom 1366 × 768 and 390 × 844 showed the banner.
+- Both live metadata cases passed in a separate process. Video took 1.63 s and the six-item playlist took 6.10 s. No jobs were submitted.
+
+For the optional metadata check in a dedicated PowerShell session, run the following from the QA project root.
+
+```powershell
+$env:YTRIPPER_QA_LIVE = '1'
+python -m unittest tests.qa_web_inspection.Inspection.test_live_video_and_playlist -v
+```
+
+## Native Windows · WEB-03a · 2026-12-26
+
+**Replacement and contention passed.** Tested application commit `68e8316a947284fbae826ea8fb4bb5899277dd1c`. All 111 original source and test files on NTFS matched the Git archive and the Linux test copy. Ran the supplemental test module separately on both platforms. No application edits.
+
+Windows 11 x64 build 26200, PowerShell 5.1.26100.7019, native Python 3.14.11, local NTFS. WSL launched PowerShell with `runas /trustlevel:0x20000`. Administrators was deny-only and `IsUserAnAdmin()` returned 0. The original account retained high integrity. This does not establish fresh standard-account compatibility. Used a new virtual environment, isolated browser and shared temporary directory for competing processes. FastAPI 0.168.5, Starlette 1.11.2, Uvicorn 0.58.0, httpx 0.29.0, Playwright 1.66.1, Chromium headless shell 161.0.8219.4 and pytubefix 11.5.0.
+
+| Native check | Result against acceptance criteria |
+|---|---|
+| `test_competing_processes` | 10/10 independent runs passed. Each had one winner, one conflict and the winning FPS persisted. |
+| `test_read_only_file_and_folder_preserve_original_then_retry` | File attribute blocked Save with HTTP 403. Original bytes survived. Removing read-only allowed the same revision to save FPS 30 with HTTP 200. The directory mode case is POSIX-only. |
+| `test_windows_open_handle_blocks_replacement_then_retry` | HTTP 403 and WinError 5 while the reader held the target. Reader and disk retained original bytes. Closing the reader allowed HTTP 200 on the same revision. The two permission cases were repeated to log response codes. |
+| `tests.test_preset_service`, `tests.test_health_check_service`, isolated QA-17 | 6/6, 8/8 and 1/1 passed. |
+| `tests.qa_browser`, `tests.qa_web_jobs` | 13/13 and 5/5 passed. |
+| `tests.qa_web_presets` | 14 passed, 1 symlink skip. Injected serialization and replacement failures returned 503 and preserved bytes and draft through retry. |
+| `tests.qa_web_acceptance` | 13 passed, 1 symlink skip and only the accepted QA-39 failure. Both link creation skips reported WinError 1314. |
+| `tests.qa_web_readiness` | 4 passed, 1 failure under [QA-47](QA_DEV_HANDOVER.md), 3 POSIX-only skips for controlled PATH and permission changes. These three passed on Linux. |
+
+**Windows control bounds.** URL, Output, Destination and Start bottom edges were 238, 353, 353, 445 on desktop at 1366 × 768 and 246, 361, 448, 580 at both 390 × 844 and 320 × 640. Both themes matched. The [smoke log](QA_SMOKE.md) records the method and full command list.
+
 ## Native Windows results · WEB-01 · 2026-12-25
 
 **The WEB-01 file safety checks passed on native Windows.** QA-40 through QA-42 passed. The accepted QA-39 interval reproduced exactly. The separate CLI probes reproduced QA-43 through QA-46. Keep the broader release on hold for QA-43 and the previously recorded QA-37. This run did not retest QA-37.
