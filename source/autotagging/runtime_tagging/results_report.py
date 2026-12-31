@@ -66,7 +66,7 @@ class TaggingResultsReport:
             rows = (self._row_from_download_result(result) for result in results)
             for key, row in self._index_occurrences(rows):
                 existing = indexed_rows.get(key)
-                self._check_job_identity(existing, row)
+                self._check_job_identity(existing, row, path)
                 if row["job_id"] and existing and existing["tag_state"]:
                     # The worker may finish before the downloader seeds this row.
                     for field in RESULT_REPORT_FIELDS[RESULT_REPORT_FIELDS.index("tag_state"):]:
@@ -84,21 +84,34 @@ class TaggingResultsReport:
         with self._edit_rows(path) as indexed_rows:
             matched_key = self._find_existing_key(payload, indexed_rows)
             existing = indexed_rows.get(matched_key) if matched_key else None
+            row = self._row_from_package(payload, indexed_rows, matched_key)
+            self._check_job_identity(existing, row, path)
             # Only the initial update may create a row or claim an untagged one.
             if replay and (not existing or not existing["job_id"]):
                 raise ValueError("Report no longer contains the original download job")
-            row = self._row_from_package(payload, indexed_rows, matched_key)
-            self._check_job_identity(existing, row)
             if matched_key and matched_key != self._row_key(row):
                 indexed_rows.pop(matched_key, None)
             indexed_rows[self._row_key(row)] = row
         return path
 
     @staticmethod
-    def _check_job_identity(existing: dict[str, str] | None, row: dict[str, str]) -> None:
+    def _check_job_identity(
+        existing: dict[str, str] | None, row: dict[str, str], report_path: Path,
+    ) -> None:
+        if not existing:
+            return
+        if not existing["job_id"]:
+            # An output path can be reused by an unrelated download.
+            if (existing["final_output_path"] and existing["video_url"].strip()
+                    and existing["video_url"] != row["video_url"]):
+                raise ValueError(
+                    f"Report {report_path} lists a different source for {existing['final_output_path']}"
+                )
+            return
+
         # Either writer can arrive first. A reused ID must never redirect an
         # update to a different recording, even when the header is valid.
-        if existing and existing["job_id"] and any(
+        if any(
             existing[field] != row[field] for field in ("job_id", "video_url", "final_output_path")
         ):
             raise ValueError("Report no longer contains the original download job")
